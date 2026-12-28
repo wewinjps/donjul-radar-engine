@@ -333,3 +333,23 @@ table.tbl tr:last-child td { border-bottom: 0; }
 .cap-gauge.warn .cap-bar i { background: linear-gradient(90deg, #f87171, #fbbf24); }
 .cap-tx { font-size: 11px; color: var(--tx2); font-weight: 700; line-height: 1.5; word-break: keep-all; }
 .cap-gauge.warn .cap-tx { color: var(--danger); }
+
+/* ── ☁️ 같은 기기 실시간 동기화 안내 · 선택형 양방향 토큰 패널 ── */
+.sync-limit { margin-top: 10px; padding: 8px 10px; border-radius: 11px; font-size: 11.5px; line-height: 1.55; color: var(--tx2); background: var(--bg2); border: 1px solid var(--line); word-break: keep-all; }
+.sync-limit b { color: var(--amber); }
+.sync-box { margin-top: 9px; border: 1px solid color-mix(in srgb, var(--down) 42%, var(--line)); border-radius: 12px; background: var(--bg2); }
+.sync-box > summary { cursor: pointer; padding: 9px 11px; font-size: 12.5px; font-weight: 800; color: var(--tx); list-style: none; }
+.sync-box > summary::-webkit-details-marker { display: none; }
+.sync-box > summary::after { content: ' ▾'; color: var(--tx3); }
+.sync-box[open] > summary::after { content: ' ▴'; }
+.sync-body { padding: 2px 11px 11px; display: flex; flex-direction: column; gap: 7px; }
+.sync-state { font-size: 11.5px; font-weight: 800; color: var(--tx2); line-height: 1.5; }
+.sync-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
+.sync-input { flex: 1 1 220px; min-width: 0; background: var(--panel); color: var(--tx); border: 1px solid var(--line2); border-radius: 9px; padding: 8px 10px; font-size: 13px; outline: none; }
+.sync-input:focus { border-color: var(--down); box-shadow: 0 0 0 2px color-mix(in srgb, var(--down) 22%, transparent); }
+.sync-row .btn { white-space: nowrap; }
+.sync-guide { margin: 0; padding-left: 18px; font-size: 11.5px; line-height: 1.65; color: var(--tx2); word-break: keep-all; }
+.sync-guide b { color: var(--tx); }
+.sync-guide code, .sync-warn code, .sync-note code { font-family: var(--mono); font-size: 10.5px; color: var(--amber2); background: color-mix(in srgb, var(--amber) 10%, transparent); padding: 1px 4px; border-radius: 4px; }
+.sync-warn { font-size: 11px; line-height: 1.55; color: var(--amber); font-weight: 700; word-break: keep-all; }
+.sync-note { font-size: 11px; line-height: 1.55; color: var(--tx3); word-break: keep-all; }

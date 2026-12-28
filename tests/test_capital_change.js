@@ -162,6 +162,18 @@ ok(C.applyCapitalChange(led6, -5).ok === false, '음수 거부');
 ok(C.applyCapitalChange(led6, 'abc').ok === false, '문자 거부');
 eq(led6.capital_krw, 10000000, '거부 후 capital_krw 그대로');
 
+console.log('\n[7] reset_at 서버 원장 재시드 가드 (shouldAdoptServerLedger)');
+var srvLed = C.freshLedger(C.DEFAULT_SETTINGS);
+srvLed.total_runs = 3; srvLed.updated_at = '2026-12-28T14:48:16+09:00';
+var resetLoc = C.resetLedgerWithCapital(1000000, scenarioLedger());   // reset_at = 지금(더 최신)
+ok(C.shouldAdoptServerLedger(resetLoc, srvLed) === false, '로컬 reset_at 이 서버 updated_at 보다 최신 → 서버 원장 재시드 거부');
+ok(C.shouldAdoptServerLedger(scenarioLedger(), srvLed) === false, '로컬에 기록(total_runs 3) 있으면 서버 원장 덮어쓰기 거부');
+ok(C.shouldAdoptServerLedger(C.freshLedger(C.DEFAULT_SETTINGS), srvLed) === true, '완전 새 로컬(0회·reset_at 없음)이면 서버 원장 이어받기 허용');
+ok(C.shouldAdoptServerLedger(null, srvLed) === true, '로컬 없음 → 서버 원장 허용');
+ok(C.shouldAdoptServerLedger(resetLoc, null) === false, '서버 원장 없음 → 거부');
+ok(typeof C.tabId === 'function', 'tabId 헬퍼 존재');
+ok(typeof C.resetLedgerWithCapital === 'function', 'resetLedgerWithCapital export');
+
 console.log('\n────────────────────────────────────────');
 console.log(`결과: PASS ${pass} · FAIL ${fail}`);
 process.exit(fail ? 1 : 0);

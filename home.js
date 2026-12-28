@@ -12,10 +12,11 @@
   if (!C) { alert('radar_core.js 를 불러오지 못했습니다.'); return; }
 
   var SNAP_CACHE_KEY = 'donjul_radar_snapshot_cache_v1';
+  var TAB_ID = C.tabId();                      // 탭 고유 id — 자동 실행 탭 1개만(중복 실행 방지)
   var S = {
     ledger: null, settings: null, runtime: null, snapshot: null,
     serverLedger: null, busy: false, wakeLock: null, wakeWanted: false,
-    nodesBuilt: false, lastTick: 0, toastTimer: 0
+    nodesBuilt: false, lastTick: 0, toastTimer: 0, syncer: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -210,6 +211,7 @@
     C.saveLocalLedger(S.ledger);
     renderAll();
     toast('🔄 ' + capKo(nc) + '으로 새로 시작 완료 — 누적 0회 · 현금 100% · 수익률 0.00% (새로고침해도 유지 · reset_at 가드 ON)', 3800);
+    pushSync('now');
   }
   function resetFreshNow() {
     var s = settingsFromInputs();
@@ -271,6 +273,7 @@
     C.saveLocalLedger(S.ledger);
     renderAll(); renderCapNote();
     toast('💰 자본금 반영 완료 — ' + capKo(res.from) + ' → ' + capKo(res.to) + ' (현금 ' + (res.diff > 0 ? '+' : '') + won(res.diff) + ' · 포지션 보존)', 3200);
+    pushSync('now');
   }
   function setIntervalSec(sec, why) {
     if ($('inInterval')) $('inInterval').value = sec;
@@ -298,6 +301,7 @@
     renderPresets(); renderCapNote();
     renderProgress();
     renderControlState();
+    try { if (S.syncer) S.syncer.schedule('debounce'); } catch (eS) {}
   }
 
   /* ── 스냅샷·서버 원장 가져오기 ─────────────────────────────────────────── */
@@ -347,17 +351,15 @@
       return;
     }
     C.fetchServerLedger().then(function (srv) {
-      // fresh_after 가드: reset_at 이 박힌 새 원장(또는 이미 기록이 있는 원장)은 서버 원장으로 절대 덮어쓰지 않는다
-      if (S.ledger && (S.ledger.reset_at || Number(S.ledger.total_runs) > 0 || (S.ledger.trades || []).length || (S.ledger.positions || []).length)) return;
-      if (srv && srv.schema && (!S.ledger || !S.ledger._initDone)) {
-        var seeded = C.normalizeLedger(C.clone(srv));
-        seeded.local_seeded_from_server = { at: C.isoNow(), server_total_runs: srv.total_runs || 0 };
-        S.ledger = seeded;
-        C.applySettingsToLedger(S.ledger, S.settings);
-        C.saveLocalLedger(S.ledger);
-        renderAll();
-        toast('독립 서버 원장(' + (srv.total_runs || 0) + '회)을 이어받았습니다 — 이제 이 PC 원장으로 누적됩니다');
-      }
+      // reset_at 가드: 초기화한 원장(reset_at 이 서버 원장 updated_at 보다 최신)이나 이미 기록이 있는 원장은 서버 원장으로 절대 덮어쓰지 않는다
+      if (!C.shouldAdoptServerLedger(S.ledger, srv)) return;
+      var seeded = C.normalizeLedger(C.clone(srv));
+      seeded.local_seeded_from_server = { at: C.isoNow(), server_total_runs: srv.total_runs || 0 };
+      S.ledger = seeded;
+      C.applySettingsToLedger(S.ledger, S.settings);
+      C.saveLocalLedger(S.ledger);
+      renderAll();
+      toast('독립 서버 원장(' + (srv.total_runs || 0) + '회)을 이어받았습니다 — 이제 이 PC 원장으로 누적됩니다');
     }).catch(function () {});
     S.ledger = C.freshLedger(S.settings);
     C.saveLocalLedger(S.ledger);
@@ -380,6 +382,7 @@
     S.settings = s; C.saveSettings(s);
     S.runtime.auto_running = true;
     S.runtime.mode = 'infinite';
+    S.runtime.owner_id = TAB_ID; S.runtime.owner_at = C.isoNow();
     S.runtime.cycle_started_at = C.isoNow();
     S.runtime.cycle_done = 0;
     S.runtime.cycle_target = 0;
@@ -403,6 +406,7 @@
     S.settings = s; C.saveSettings(s);
     S.runtime.auto_running = true;
     S.runtime.mode = 'burst';
+    S.runtime.owner_id = TAB_ID; S.runtime.owner_at = C.isoNow();
     S.runtime.cycle_started_at = C.isoNow();
     S.runtime.cycle_done = 0;
     S.runtime.cycle_target = n;
@@ -421,8 +425,24 @@
     renderProgress(); renderControlState();
     if (!silent) toast('⏸ 일시정지 — 누적 횟수·포지션·자산곡선·설정은 그대로 보존됩니다');
   }
+  function canRunAuto() {
+    var rt = S.runtime || {};
+    if (!rt.auto_running) return false;
+    if (!rt.owner_id || rt.owner_id === TAB_ID) {
+      if (!rt.owner_id) { rt.owner_id = TAB_ID; rt.owner_at = C.isoNow(); C.saveRuntime(rt); }
+      return true;
+    }
+    // 다른 탭(앱/홈피)이 실행 중 — 그 탭 하트비트가 90초 이상 끊겼으면 이 탭이 인계(중복 실행 0)
+    var hb = Date.parse(rt.heartbeat_at || rt.owner_at || 0) || 0;
+    if (!hb || (Date.now() - hb > 90000)) {
+      rt.owner_id = TAB_ID; rt.owner_at = C.isoNow(); rt.heartbeat_at = C.isoNow(); C.saveRuntime(rt);
+      return true;
+    }
+    return false;
+  }
   function checkAuto(fromStart) {
     if (!S.runtime.auto_running || S.busy) return;
+    if (!canRunAuto()) return;
     var due = S.runtime.next_run_at ? Date.parse(S.runtime.next_run_at) : 0;
     if (!due || Date.now() >= due) runCycleNow('auto');
   }
@@ -462,6 +482,7 @@
       }
       C.saveRuntime(S.runtime);
       renderAll();
+      try { if (S.syncer) S.syncer.schedule('debounce'); } catch (eS) {}
       return rec;
     }).catch(function (e) {
       toast('실행 오류: ' + ((e && e.message) || e));
@@ -904,6 +925,7 @@
         C.saveLocalLedger(S.ledger);
         renderAll();
         toast('⬆ 복원 완료 — 누적 ' + (S.ledger.total_runs || 0) + '회 원장을 불러왔습니다');
+        pushSync('now');
       } catch (e) { toast('복원 실패: ' + ((e && e.message) || e)); }
     };
     reader.readAsText(file);
@@ -917,6 +939,7 @@
     C.saveLocalLedger(S.ledger);
     renderAll();
     toast('🗑 가상 원장을 초기화했습니다 — ' + capKo(capNow) + ' · 0회 · 0.00% (백업 JSON 내려받음)');
+    pushSync('now');
   }
 
   /* ── 이벤트 바인딩 ─────────────────────────────────────────────────── */
@@ -981,12 +1004,15 @@
     var now = Date.now();
     if (S.runtime && S.runtime.auto_running) {
       if ($('pNext')) $('pNext').textContent = countdownText(S.runtime);
-      if (!S.busy && S.runtime.next_run_at && now >= Date.parse(S.runtime.next_run_at)) runCycleNow('auto');
+      if (!S.busy && canRunAuto() && S.runtime.next_run_at && now >= Date.parse(S.runtime.next_run_at)) runCycleNow('auto');
     }
     if (now - S.lastTick >= 15000) {
       S.lastTick = now;
-      S.runtime.heartbeat_at = C.isoNow();
-      C.saveRuntime(S.runtime);
+      // 실행 중엔 오너 탭만 하트비트를 찍는다(다른 탭이 오너 생존을 판단하는 근거) · 정지 중엔 아무 탭이나
+      if (!S.runtime.auto_running || !S.runtime.owner_id || S.runtime.owner_id === TAB_ID) {
+        S.runtime.heartbeat_at = C.isoNow();
+        C.saveRuntime(S.runtime);
+      }
       if ($('pBeat')) $('pBeat').textContent = '최근 하트비트 ' + hhmm(S.runtime.heartbeat_at);
       if ($('bBeat')) $('bBeat').textContent = '하트비트 ' + hhmm(S.runtime.heartbeat_at);
       renderProgress();
@@ -995,12 +1021,82 @@
     }
   }
 
+  /* ── ☁️ 양방향 sync + 같은 기기 실시간 storage 동기화 ─────────────────── */
+  function pushSync(mode) {
+    try { if (S.syncer) S.syncer.schedule(mode || 'now'); } catch (e) {}
+  }
+  function syncStateNow(meta, hasTok, extra) {
+    var el = $('syncState');
+    if (el && window.DJR_SYNC) el.textContent = window.DJR_SYNC.stateText(meta, hasTok, extra);
+    var b = $('btnSyncNow');
+    if (b) { b.disabled = !hasTok; b.textContent = extra === 'syncing' ? '☁️ 동기화 중…' : '☁️ 지금 양방향 동기화'; }
+  }
+  /* 원격 원장이 최신(또는 reset_at 이 더 최신)일 때 로컬을 깨끗이 교체 */
+  function applyRemoteLedger(rem) {
+    if (!rem || !rem.schema) return;
+    var led = C.normalizeLedger(C.clone(rem));
+    S.ledger = led;
+    var st = C.clone(C.DEFAULT_SETTINGS);
+    if (led.settings) Object.keys(C.DEFAULT_SETTINGS).forEach(function (k) { if (led.settings[k] != null) st[k] = led.settings[k]; });
+    C.normMoneySettings(st); C.syncIntervalMinutes(st);
+    S.settings = st;
+    C.saveSettings(S.settings);
+    applySettingsToInputs(S.settings);
+    C.saveLocalLedger(S.ledger);
+    renderAll();
+  }
+  /* 다른 탭(홈피↔앱)의 localStorage 변경을 즉시 반영 — 쓰기 없이 읽어서 렌더만 */
+  function ledgerSig(l) {
+    if (!l) return '';
+    return [l.updated_at || '', l.reset_at || '', l.total_runs || 0, l.capital_krw || 0, l.cash_krw || 0,
+      (l.trades || []).length, (l.positions || []).length, (l.equity_curve || []).length].join('|');
+  }
+  function editingInputs() {
+    var a = document.activeElement;
+    return !!(a && a.tagName === 'INPUT' && a.closest && a.closest('.form-grid'));
+  }
+  function syncFromStorage() {
+    var s = C.loadSettings();
+    var led = C.loadLocalLedger();
+    var changed = false;
+    if (led && ledgerSig(led) !== ledgerSig(S.ledger)) {
+      S.ledger = led;
+      C.applySettingsToLedger(S.ledger, s);
+      changed = true;
+    }
+    if (JSON.stringify(s) !== JSON.stringify(S.settings)) {
+      S.settings = s;
+      if (!editingInputs()) applySettingsToInputs(s);
+      changed = true;
+    }
+    var rt = C.loadRuntime();
+    if (JSON.stringify(rt) !== JSON.stringify(S.runtime)) { S.runtime = rt; changed = true; }
+    if (changed) {
+      renderAll();
+      toast('🔄 다른 탭(앱↔홈피) 변경을 즉시 반영했습니다 — 시작 자본 ' + capKo((S.ledger || {}).capital_krw) + ' · 누적 ' + ((S.ledger || {}).total_runs || 0) + '회', 3000);
+    } else {
+      renderProgress(); renderControlState(); renderCapNote();
+    }
+  }
+  function initSync() {
+    var SY = window.DJR_SYNC;
+    if (!SY) return;
+    S.syncer = SY.createSyncer({
+      getLedger: function () { return S.ledger; },
+      applyPulled: applyRemoteLedger,
+      notify: function (m) { toast(m, 3600); },
+      onState: syncStateNow
+    });
+    SY.bindPanel({ syncer: S.syncer, notify: function (m) { toast(m, 3600); }, onState: syncStateNow, onPulledSynced: null });
+  }
+
   /* ── 시작 ──────────────────────────────────────────────────────────── */
   function init() {
     S.settings = C.loadSettings();
     S.runtime = C.loadRuntime();
     applySettingsToInputs(S.settings);
     bind();
+    initSync();
     initLedger();
     applyRuntimeDefaults();
 
@@ -1009,6 +1105,21 @@
 
     loadSnapshot().then(function () { renderProgress(); renderHeader(); });
     loadServerLedger();
+
+    // 같은 기기(같은 origin) 다른 탭의 localStorage 변경 → 즉시 재렌더(새로고침 불필요)
+    window.addEventListener('storage', function (e) {
+      if (!e || !e.key) return;
+      if (e.key.indexOf('donjul_radar_') !== 0 && e.key !== C.KEYS.RUNTIME) return;
+      if (e.key === C.KEYS.SYNC_TOKEN || e.key === C.KEYS.SYNC_META) {
+        if (S.syncer) S.syncer.refreshState();
+        return;
+      }
+      syncFromStorage();
+    });
+    window.addEventListener('focus', function () { syncFromStorage(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') syncFromStorage();
+    });
 
     setInterval(tick, 500);
     // 새로고침·재부팅 후 복구: auto_running 이면 즉시 이어서 (밀린 회차 있으면 바로 1회)

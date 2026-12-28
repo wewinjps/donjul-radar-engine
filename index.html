@@ -158,6 +158,27 @@
         <button id="btnServer" class="btn ghost sm" type="button">🔄 서버 원장 새로고침</button>
       </div>
       <input type="file" id="fileRestore" accept=".json,application/json" hidden>
+      <div class="sync-limit" id="syncLimitNote">🔄 <b>같은 기기(같은 브라우저) 홈피 ↔ 앱은 실시간 100% 자동 동기화</b>(storage 이벤트 — 새로고침 불필요) · 다른 기기(폰↔PC)는 아래 <b>☁️ 양방향 동기화 토큰</b>을 등록하거나 JSON 백업/복원을 사용하세요.</div>
+      <!-- ☁️ 선택형(opt-in) 폰↔PC 양방향 동기화 — 토큰은 이 기기 브라우저 localStorage 에만 저장(코드·백업 0건) -->
+      <details class="sync-box" id="syncBox">
+        <summary>☁️ 폰↔PC 양방향 동기화 (선택 · 0원 · donjul-radar-engine 저장소 전용 토큰)</summary>
+        <div class="sync-body">
+          <div class="sync-state" id="syncState">○ 토큰 없음 — 읽기 전용 모드</div>
+          <div class="sync-row">
+            <input type="password" id="syncToken" class="sync-input" placeholder="fine-grained 저장소 토큰을 붙여넣기 (비밀번호형 · 이 기기 브라우저에만 저장)" autocomplete="off" spellcheck="false" aria-label="저장소 전용 동기화 토큰">
+            <button type="button" class="btn ghost sm" id="syncSaveToken">🔐 토큰 저장</button>
+            <button type="button" class="btn ghost sm" id="syncClearToken">토큰 삭제</button>
+            <button type="button" class="btn gold sm" id="btnSyncNow" disabled>☁️ 지금 양방향 동기화</button>
+          </div>
+          <ol class="sync-guide">
+            <li><b>발급 (0원)</b>: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">https://github.com/settings/personal-access-tokens/new</a> — Fine-grained Personal Access Token</li>
+            <li><b>Repository access</b>: <b>Only select repositories</b> → <code>wewinjps/donjul-radar-engine</code> 만 선택 (타 저장소 0개!)</li>
+            <li><b>Permissions</b>: <b>Repository → Contents: Read and write</b> 만 (Actions · Secrets · Admin 전부 <b>No access</b>!)</li>
+          </ol>
+          <div class="sync-warn">🔒 이 기기 브라우저에만 저장되며 코드/백업 파일에 포함되지 않습니다. · PUT 커밋 <code>chore: sync radar ledger [skip ci]</code> · 409 SHA 충돌은 1회 자동 재조회 후 재시도 · 자동 푸시 최소 60초 간격 · 401/403 시 “토큰 권한 또는 만료를 확인해 주세요”</div>
+          <div class="sync-note">동일한 <code>data/ledger.json</code> 단일 원장을 양방향 동기화합니다 — <b>reset_at 이 더 최신인 쪽이 이김</b>(초기화 전파/수신), 같거나 없으면 updated_at 최신 → total_runs 큰 쪽.</div>
+        </div>
+      </details>
       <div class="note" id="ctrlNote">처음 시작하면 <b>🟢 24시간 상시 가동</b> 또는 <b>🔁 N회 연속 가동</b> 한 번만 누르세요 — 지정 간격마다 자동으로 돌고, 이 탭을 닫았다 다시 열어도 누적 횟수·포지션·자산곡선·체결 로그가 그대로 이어집니다. <b>N회 연속</b>은 기본 3초 고속 버스트, <b>24시간 상시</b>는 5분 간격을 권장합니다.</div>
     </section>
   </div>
@@ -205,6 +226,7 @@
 
 <div id="toast" class="toast" hidden></div>
 <script src="radar_core.js"></script>
+<script src="radar_sync.js"></script>
 <script src="home.js"></script>
 </body>
 </html>
