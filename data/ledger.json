@@ -5,9 +5,37 @@
  "capital_krw": 10000000,
  "start_date": "2026-12-28",
  "created_at": "2026-12-28T13:33:19+09:00",
- "updated_at": "2026-12-28T13:33:19+09:00",
- "total_runs": 0,
- "run_log": [],
+ "updated_at": "2026-12-28T13:36:33+09:00",
+ "total_runs": 1,
+ "run_log": [
+  {
+   "run": 1,
+   "at": "2026-12-28T13:36:33+09:00",
+   "source": "actions",
+   "status": "ok",
+   "data_freshness": "LIVE",
+   "scanCount": 44,
+   "candidates": 6,
+   "entered": 3,
+   "exited": 0,
+   "enteredKrw": 4051943.0,
+   "equityKrw": 9998784.0,
+   "pnlPct": -0.01,
+   "elapsedMs": 100,
+   "focus": {
+    "symbol": "V",
+    "name": "Visa",
+    "verdict": "red",
+    "consensusScore": 33.3
+   },
+   "opened": [
+    "V",
+    "PLTR",
+    "AMZN"
+   ],
+   "closed": []
+  }
+ ],
  "settings": {
   "target_runs": 0,
   "interval_minutes": 30,
@@ -17,33 +45,1174 @@
   "candidate_count": 6,
   "market_scope": "ALL"
  },
- "cash_krw": 10000000.0,
- "positions": [],
+ "cash_krw": 5946841.689781779,
+ "positions": [
+  {
+   "id": "P1-V",
+   "symbol": "V",
+   "ySymbol": "V",
+   "code": "V",
+   "name": "Visa",
+   "market": "US",
+   "kind": "우상향 추세",
+   "qty": 2,
+   "entryPx": 447.41,
+   "entryPxKrw": 597825.0,
+   "entryAt": "2026-12-28T13:36:33+09:00",
+   "entryRound": 1,
+   "entryFx": 1336.19,
+   "targetPct": 5.0,
+   "stopPct": -5.0,
+   "trailPct": 3.0,
+   "targetPx": 469.78,
+   "stopPx": 425.04,
+   "peakPx": 447.41,
+   "lastPx": 447.41,
+   "lastPxKrw": 597825.0,
+   "lastAt": "2026-12-28T13:36:33+09:00",
+   "unrealPct": 0.0,
+   "unrealKrw": 0.0,
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 424.76,
+     "high": 433.38
+    },
+    "breakoutPrice": 448.3,
+    "targetPrice": 469.78,
+    "stopPrice": 425.04,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 3.8% 이격"
+   },
+   "timemachine": {
+    "probTargetPct": 48.87,
+    "probLowerPct": 6.56
+   },
+   "roles": [
+    {
+     "id": "MACRO",
+     "state": "red",
+     "score": 25.0
+    },
+    {
+     "id": "CHART",
+     "state": "red",
+     "score": 77.2
+    },
+    {
+     "id": "FLOW",
+     "state": "gray",
+     "score": -11.2
+    },
+    {
+     "id": "TIMEMACHINE",
+     "state": "red",
+     "score": 42.3
+    },
+    {
+     "id": "RISK",
+     "state": "red",
+     "score": 25.0
+    }
+   ],
+   "consensusScore": 33.3
+  },
+  {
+   "id": "P1-PLTR",
+   "symbol": "PLTR",
+   "ySymbol": "PLTR",
+   "code": "PLTR",
+   "name": "Palantir",
+   "market": "US",
+   "kind": "우상향 추세",
+   "qty": 5,
+   "entryPx": 208.16,
+   "entryPxKrw": 278141.0,
+   "entryAt": "2026-12-28T13:36:33+09:00",
+   "entryRound": 1,
+   "entryFx": 1336.19,
+   "targetPct": 5.0,
+   "stopPct": -5.0,
+   "trailPct": 3.0,
+   "targetPx": 218.57,
+   "stopPx": 197.75,
+   "peakPx": 208.16,
+   "lastPx": 208.16,
+   "lastPxKrw": 278141.0,
+   "lastAt": "2026-12-28T13:36:33+09:00",
+   "unrealPct": 0.0,
+   "unrealKrw": 0.0,
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 184.21,
+     "high": 187.95
+    },
+    "breakoutPrice": 208.58,
+    "targetPrice": 218.57,
+    "stopPrice": 197.75,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 11.3% 이격"
+   },
+   "timemachine": {
+    "probTargetPct": 52.64,
+    "probLowerPct": 40.23
+   },
+   "roles": [
+    {
+     "id": "MACRO",
+     "state": "red",
+     "score": 25.0
+    },
+    {
+     "id": "CHART",
+     "state": "red",
+     "score": 92.1
+    },
+    {
+     "id": "FLOW",
+     "state": "blue",
+     "score": -14.4
+    },
+    {
+     "id": "TIMEMACHINE",
+     "state": "red",
+     "score": 12.4
+    },
+    {
+     "id": "RISK",
+     "state": "red",
+     "score": 25.0
+    }
+   ],
+   "consensusScore": 28.8
+  },
+  {
+   "id": "P1-AMZN",
+   "symbol": "AMZN",
+   "ySymbol": "AMZN",
+   "code": "AMZN",
+   "name": "Amazon",
+   "market": "US",
+   "kind": "우상향 추세",
+   "qty": 4,
+   "entryPx": 274.21,
+   "entryPxKrw": 366397.0,
+   "entryAt": "2026-12-28T13:36:33+09:00",
+   "entryRound": 1,
+   "entryFx": 1336.19,
+   "targetPct": 5.0,
+   "stopPct": -5.0,
+   "trailPct": 3.0,
+   "targetPx": 287.92,
+   "stopPx": 260.5,
+   "peakPx": 274.21,
+   "lastPx": 274.21,
+   "lastPxKrw": 366397.0,
+   "lastAt": "2026-12-28T13:36:33+09:00",
+   "unrealPct": 0.0,
+   "unrealKrw": 0.0,
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 255.79,
+     "high": 260.99
+    },
+    "breakoutPrice": 274.76,
+    "targetPrice": 287.92,
+    "stopPrice": 260.5,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 5.6% 이격"
+   },
+   "timemachine": {
+    "probTargetPct": 45.93,
+    "probLowerPct": 29.53
+   },
+   "roles": [
+    {
+     "id": "MACRO",
+     "state": "red",
+     "score": 25.0
+    },
+    {
+     "id": "CHART",
+     "state": "red",
+     "score": 87.5
+    },
+    {
+     "id": "FLOW",
+     "state": "blue",
+     "score": -14.7
+    },
+    {
+     "id": "TIMEMACHINE",
+     "state": "red",
+     "score": 16.4
+    },
+    {
+     "id": "RISK",
+     "state": "red",
+     "score": 25.0
+    }
+   ],
+   "consensusScore": 28.5
+  }
+ ],
  "trades": [],
- "equity_curve": [],
- "daily_equity": [],
+ "equity_curve": [
+  {
+   "run": 1,
+   "at": "2026-12-28T13:36:33+09:00",
+   "equityKrw": 9998784.0,
+   "cashKrw": 5946842.0,
+   "investedKrw": 4051943.0,
+   "pnlPct": -0.01,
+   "data_freshness": "LIVE"
+  }
+ ],
+ "daily_equity": [
+  {
+   "date": "2026-12-28",
+   "equityKrw": 9998784.0,
+   "pnlPct": -0.01,
+   "runs": 1
+  }
+ ],
  "portfolio": {
   "capitalKrw": 10000000.0,
-  "equityKrw": 10000000.0,
-  "cashKrw": 10000000.0,
-  "investedKrw": 0.0,
-  "exposurePct": 0.0,
-  "netPnlKrw": 0.0,
-  "netPnlPct": 0.0,
+  "equityKrw": 9998784.0,
+  "cashKrw": 5946842.0,
+  "investedKrw": 4051943.0,
+  "exposurePct": 40.5,
+  "netPnlKrw": -1216.0,
+  "netPnlPct": -0.01,
   "winRatePct": null,
   "mddPct": 0.0,
-  "roundCount": 0,
+  "roundCount": 1,
   "maxPositions": 6,
   "haltedEntries": false,
-  "positionsCount": 0
+  "positionsCount": 3,
+  "tradesCount": 0
  },
- "last_radar": null,
- "candidates": [],
- "last_run_at": null,
- "last_run_status": "never",
- "data_freshness": "UNKNOWN",
+ "last_radar": {
+  "at": "2026-12-28T13:36:33+09:00",
+  "run": 1,
+  "symbol": "V",
+  "name": "Visa",
+  "market": "US",
+  "price": 447.41,
+  "changePct": 1.51,
+  "verdict": "red",
+  "verdictLabel": "빨강 우위",
+  "consensusScore": 33.3,
+  "votes": {
+   "red": 3,
+   "blue": 0,
+   "gray": 1
+  },
+  "roles": [
+   {
+    "id": "MACRO",
+    "full": "시장·거시 스캐너",
+    "state": "red",
+    "colorLabel": "빨강",
+    "score": 25.0,
+    "headline": "S&P 500 20일선 위 · 일 +0.71% · NASDAQ 20일선 위 · 일 +0.63%",
+    "note": "빨강 · 25.0"
+   },
+   {
+    "id": "CHART",
+    "full": "차트·추세 분석가",
+    "state": "red",
+    "colorLabel": "빨강",
+    "score": 77.2,
+    "headline": "5일 +5.61% · 20일 +5.42% · RSI 63.3 · 20일선 위",
+    "note": "빨강 · 77.2"
+   },
+   {
+    "id": "FLOW",
+    "full": "수급·변동성 체크",
+    "state": "gray",
+    "colorLabel": "중립",
+    "score": -11.2,
+    "headline": "거래량 배수 0.32 · 일변동성 1.18% · 하루 +1.51%",
+    "note": "중립 · -11.2"
+   },
+   {
+    "id": "TIMEMACHINE",
+    "full": "10,000회 타임머신 확률 검증기",
+    "state": "red",
+    "colorLabel": "빨강",
+    "score": 42.3,
+    "headline": "10,000회 시뮬 · 상단(+5.0%) 48.87% vs 하단(-5.0%) 6.56%",
+    "note": "빨강 · 42.3"
+   },
+   {
+    "id": "RISK",
+    "full": "리스크·하단 한도 감시자",
+    "state": "red",
+    "colorLabel": "빨강",
+    "score": 25.0,
+    "headline": "리스크 한도 통과 (0/6)",
+    "note": "빨강 · 25.0"
+   },
+   {
+    "id": "EXECUTOR",
+    "full": "모의 포지션 집행기",
+    "state": "red",
+    "colorLabel": "빨강",
+    "score": 30.0,
+    "headline": "가상 진입 실행 — 7역할 합의 빨강 우위 — 가상 자금 1,195,650원 투입",
+    "note": "빨강 · 30.0"
+   },
+   {
+    "id": "AUDITOR",
+    "full": "성과·승률 복기 감사관",
+    "state": "red",
+    "colorLabel": "빨강",
+    "score": 30.0,
+    "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+    "note": "통과 · 금지 단어 0/20"
+   }
+  ],
+  "timemachine": {
+   "ok": true,
+   "nSims": 10000,
+   "horizonDays": 10,
+   "probTargetPct": 48.87,
+   "probLowerPct": 6.56,
+   "probNeitherPct": 44.57,
+   "sampleReturns": 59
+  },
+  "entryGuide": {
+   "pullbackZone": {
+    "low": 424.76,
+    "high": 433.38
+   },
+   "breakoutPrice": 448.3,
+   "targetPrice": 469.78,
+   "stopPrice": 425.04,
+   "rrRatio": "1.00",
+   "supportBasis": "20일선 3.8% 이격"
+  },
+  "eligible": true,
+  "entered": true,
+  "overheated": false,
+  "action": "entered",
+  "actionLabel": "가상 진입 실행",
+  "reason": "7역할 합의 빨강 우위 — 가상 자금 1,195,650원 투입",
+  "scanCount": 44,
+  "candidateCount": 6,
+  "focus": {
+   "symbol": "V",
+   "ySymbol": "V",
+   "name": "Visa",
+   "market": "US",
+   "kind": "우상향 추세",
+   "price": 447.41,
+   "changePct": 1.51,
+   "currency": "USD",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 33.3,
+   "votes": {
+    "red": 3,
+    "blue": 0,
+    "gray": 1
+   },
+   "scanScore": 19.19,
+   "eligible": true,
+   "overheated": false,
+   "entered": true,
+   "action": "entered",
+   "actionLabel": "가상 진입 실행",
+   "reason": "7역할 합의 빨강 우위 — 가상 자금 1,195,650원 투입",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "S&P 500 20일선 위 · 일 +0.71% · NASDAQ 20일선 위 · 일 +0.63%",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 77.2,
+     "headline": "5일 +5.61% · 20일 +5.42% · RSI 63.3 · 20일선 위",
+     "note": "빨강 · 77.2"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "gray",
+     "colorLabel": "중립",
+     "score": -11.2,
+     "headline": "거래량 배수 0.32 · 일변동성 1.18% · 하루 +1.51%",
+     "note": "중립 · -11.2"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 42.3,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 48.87% vs 하단(-5.0%) 6.56%",
+     "note": "빨강 · 42.3"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "리스크 한도 통과 (0/6)",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "가상 진입 실행 — 7역할 합의 빨강 우위 — 가상 자금 1,195,650원 투입",
+     "note": "빨강 · 30.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 48.87,
+    "probLowerPct": 6.56,
+    "probNeitherPct": 44.57,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 424.76,
+     "high": 433.38
+    },
+    "breakoutPrice": 448.3,
+    "targetPrice": 469.78,
+    "stopPrice": 425.04,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 3.8% 이격"
+   },
+   "rsi14": 63.3096,
+   "sma20": 431.23,
+   "ret5": 5.61,
+   "ret20": 5.42
+  }
+ },
+ "candidates": [
+  {
+   "symbol": "META",
+   "ySymbol": "META",
+   "name": "Meta Platforms",
+   "market": "US",
+   "kind": "우상향 추세",
+   "price": 736.89,
+   "changePct": 0.91,
+   "currency": "USD",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 23.0,
+   "votes": {
+    "red": 2,
+    "blue": 0,
+    "gray": 2
+   },
+   "scanScore": 19.19,
+   "eligible": false,
+   "overheated": true,
+   "entered": false,
+   "action": "blocked",
+   "actionLabel": "가상 진입 보류",
+   "reason": "과열 구간 — 관찰",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "S&P 500 20일선 위 · 일 +0.71% · NASDAQ 20일선 위 · 일 +0.63%",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 71.8,
+     "headline": "5일 +4.70% · 20일 +20.82% · RSI 78.3 · 20일선 위",
+     "note": "빨강 · 71.8"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "gray",
+     "colorLabel": "중립",
+     "score": -11.4,
+     "headline": "거래량 배수 0.38 · 일변동성 2.37% · 하루 +0.91%",
+     "note": "중립 · -11.4"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "gray",
+     "colorLabel": "중립",
+     "score": 6.6,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 45.04% vs 하단(-5.0%) 38.47%",
+     "note": "중립 · 6.6"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -30.0,
+     "headline": "과열 구간 — 가상 진입 보류",
+     "note": "파랑 · -30.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -20.0,
+     "headline": "가상 진입 보류 — 과열 구간 — 관찰",
+     "note": "파랑 · -20.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 45.04,
+    "probLowerPct": 38.47,
+    "probNeitherPct": 16.49,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 662.0,
+     "high": 675.44
+    },
+    "breakoutPrice": 738.36,
+    "targetPrice": 773.73,
+    "stopPrice": 700.05,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 9.6% 이격"
+   },
+   "rsi14": 78.2739,
+   "sma20": 672.08,
+   "ret5": 4.7,
+   "ret20": 20.82
+  },
+  {
+   "symbol": "V",
+   "ySymbol": "V",
+   "name": "Visa",
+   "market": "US",
+   "kind": "우상향 추세",
+   "price": 447.41,
+   "changePct": 1.51,
+   "currency": "USD",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 33.3,
+   "votes": {
+    "red": 3,
+    "blue": 0,
+    "gray": 1
+   },
+   "scanScore": 19.19,
+   "eligible": true,
+   "overheated": false,
+   "entered": true,
+   "action": "entered",
+   "actionLabel": "가상 진입 실행",
+   "reason": "7역할 합의 빨강 우위 — 가상 자금 1,195,650원 투입",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "S&P 500 20일선 위 · 일 +0.71% · NASDAQ 20일선 위 · 일 +0.63%",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 77.2,
+     "headline": "5일 +5.61% · 20일 +5.42% · RSI 63.3 · 20일선 위",
+     "note": "빨강 · 77.2"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "gray",
+     "colorLabel": "중립",
+     "score": -11.2,
+     "headline": "거래량 배수 0.32 · 일변동성 1.18% · 하루 +1.51%",
+     "note": "중립 · -11.2"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 42.3,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 48.87% vs 하단(-5.0%) 6.56%",
+     "note": "빨강 · 42.3"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "리스크 한도 통과 (0/6)",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "가상 진입 실행 — 7역할 합의 빨강 우위 — 가상 자금 1,195,650원 투입",
+     "note": "빨강 · 30.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 48.87,
+    "probLowerPct": 6.56,
+    "probNeitherPct": 44.57,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 424.76,
+     "high": 433.38
+    },
+    "breakoutPrice": 448.3,
+    "targetPrice": 469.78,
+    "stopPrice": 425.04,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 3.8% 이격"
+   },
+   "rsi14": 63.3096,
+   "sma20": 431.23,
+   "ret5": 5.61,
+   "ret20": 5.42
+  },
+  {
+   "symbol": "PLTR",
+   "ySymbol": "PLTR",
+   "name": "Palantir",
+   "market": "US",
+   "kind": "우상향 추세",
+   "price": 208.16,
+   "changePct": 0.16,
+   "currency": "USD",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 28.8,
+   "votes": {
+    "red": 3,
+    "blue": 1,
+    "gray": 0
+   },
+   "scanScore": 18.27,
+   "eligible": true,
+   "overheated": false,
+   "entered": true,
+   "action": "entered",
+   "actionLabel": "가상 진입 실행",
+   "reason": "7역할 합의 빨강 우위 — 가상 자금 1,390,707원 투입",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "S&P 500 20일선 위 · 일 +0.71% · NASDAQ 20일선 위 · 일 +0.63%",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 92.1,
+     "headline": "5일 +6.86% · 20일 +27.24% · RSI 75.8 · 20일선 위",
+     "note": "빨강 · 92.1"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -14.4,
+     "headline": "거래량 배수 0.40 · 일변동성 3.08% · 하루 +0.16%",
+     "note": "파랑 · -14.4"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 12.4,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 52.64% vs 하단(-5.0%) 40.23%",
+     "note": "빨강 · 12.4"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "리스크 한도 통과 (0/6)",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "가상 진입 실행 — 7역할 합의 빨강 우위 — 가상 자금 1,390,707원 투입",
+     "note": "빨강 · 30.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 52.64,
+    "probLowerPct": 40.23,
+    "probNeitherPct": 7.13,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 184.21,
+     "high": 187.95
+    },
+    "breakoutPrice": 208.58,
+    "targetPrice": 218.57,
+    "stopPrice": 197.75,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 11.3% 이격"
+   },
+   "rsi14": 75.8109,
+   "sma20": 187.02,
+   "ret5": 6.86,
+   "ret20": 27.24
+  },
+  {
+   "symbol": "012330",
+   "ySymbol": "012330.KS",
+   "name": "현대모비스",
+   "market": "KR",
+   "kind": "우상향 추세",
+   "price": 451000.0,
+   "changePct": -2.06,
+   "currency": "KRW",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 21.9,
+   "votes": {
+    "red": 2,
+    "blue": 1,
+    "gray": 1
+   },
+   "scanScore": 18.18,
+   "eligible": false,
+   "overheated": true,
+   "entered": false,
+   "action": "blocked",
+   "actionLabel": "가상 진입 보류",
+   "reason": "과열 구간 — 관찰",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -23.1,
+     "headline": "KOSPI 20일선 아래 · 일 -1.20% · KOSDAQ 20일선 위 · 일 +0.48%",
+     "note": "파랑 · -23.1"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 83.7,
+     "headline": "5일 +9.47% · 20일 +33.04% · RSI 81.8 · 20일선 위",
+     "note": "빨강 · 83.7"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 18.6,
+     "headline": "거래량 배수 0.53 · 일변동성 3.88% · 하루 -2.06%",
+     "note": "빨강 · 18.6"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "gray",
+     "colorLabel": "중립",
+     "score": 8.4,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 52.48% vs 하단(-5.0%) 44.07%",
+     "note": "중립 · 8.4"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -30.0,
+     "headline": "과열 구간 — 가상 진입 보류",
+     "note": "파랑 · -30.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -20.0,
+     "headline": "가상 진입 보류 — 과열 구간 — 관찰",
+     "note": "파랑 · -20.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 52.48,
+    "probLowerPct": 44.07,
+    "probNeitherPct": 3.45,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 382746.38,
+     "high": 390517.87
+    },
+    "breakoutPrice": 461421.0,
+    "targetPrice": 473550.0,
+    "stopPrice": 428450.0,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 16.1% 이격"
+   },
+   "rsi14": 81.7647,
+   "sma20": 388575.0,
+   "ret5": 9.47,
+   "ret20": 33.04
+  },
+  {
+   "symbol": "AMZN",
+   "ySymbol": "AMZN",
+   "name": "Amazon",
+   "market": "US",
+   "kind": "우상향 추세",
+   "price": 274.21,
+   "changePct": 0.35,
+   "currency": "USD",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 28.5,
+   "votes": {
+    "red": 3,
+    "blue": 1,
+    "gray": 0
+   },
+   "scanScore": 17.79,
+   "eligible": true,
+   "overheated": false,
+   "entered": true,
+   "action": "entered",
+   "actionLabel": "가상 진입 실행",
+   "reason": "7역할 합의 빨강 우위 — 가상 자금 1,465,587원 투입",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "S&P 500 20일선 위 · 일 +0.71% · NASDAQ 20일선 위 · 일 +0.63%",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 87.5,
+     "headline": "5일 +5.70% · 20일 +12.18% · RSI 72.0 · 20일선 위",
+     "note": "빨강 · 87.5"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -14.7,
+     "headline": "거래량 배수 0.35 · 일변동성 1.71% · 하루 +0.35%",
+     "note": "파랑 · -14.7"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 16.4,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 45.93% vs 하단(-5.0%) 29.53%",
+     "note": "빨강 · 16.4"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "리스크 한도 통과 (0/6)",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "가상 진입 실행 — 7역할 합의 빨강 우위 — 가상 자금 1,465,587원 투입",
+     "note": "빨강 · 30.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 45.93,
+    "probLowerPct": 29.53,
+    "probNeitherPct": 24.54,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 255.79,
+     "high": 260.99
+    },
+    "breakoutPrice": 274.76,
+    "targetPrice": 287.92,
+    "stopPrice": 260.5,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 5.6% 이격"
+   },
+   "rsi14": 72.0,
+   "sma20": 259.69,
+   "ret5": 5.7,
+   "ret20": 12.18
+  },
+  {
+   "symbol": "068270",
+   "ySymbol": "068270.KS",
+   "name": "셀트리온",
+   "market": "KR",
+   "kind": "당일 급등",
+   "price": 223500.0,
+   "changePct": 5.42,
+   "currency": "KRW",
+   "verdict": "red",
+   "verdictLabel": "빨강 우위",
+   "colorLabel": "빨강",
+   "consensusScore": 26.7,
+   "votes": {
+    "red": 3,
+    "blue": 1,
+    "gray": 0
+   },
+   "scanScore": 17.38,
+   "eligible": true,
+   "overheated": false,
+   "entered": false,
+   "action": "blocked",
+   "actionLabel": "가상 진입 보류",
+   "reason": "최대 가상 포지션 6/6 도달",
+   "roles": [
+    {
+     "id": "MACRO",
+     "full": "시장·거시 스캐너",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -23.1,
+     "headline": "KOSPI 20일선 아래 · 일 -1.20% · KOSDAQ 20일선 위 · 일 +0.48%",
+     "note": "파랑 · -23.1"
+    },
+    {
+     "id": "CHART",
+     "full": "차트·추세 분석가",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 70.9,
+     "headline": "5일 +5.67% · 20일 +1.13% · RSI 54.8 · 20일선 위",
+     "note": "빨강 · 70.9"
+    },
+    {
+     "id": "FLOW",
+     "full": "수급·변동성 체크",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 31.4,
+     "headline": "거래량 배수 1.00 · 일변동성 2.28% · 하루 +5.42%",
+     "note": "빨강 · 31.4"
+    },
+    {
+     "id": "TIMEMACHINE",
+     "full": "10,000회 타임머신 확률 검증기",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 27.6,
+     "headline": "10,000회 시뮬 · 상단(+5.0%) 51.62% vs 하단(-5.0%) 24.01%",
+     "note": "빨강 · 27.6"
+    },
+    {
+     "id": "RISK",
+     "full": "리스크·하단 한도 감시자",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 25.0,
+     "headline": "리스크 한도 통과 (0/6)",
+     "note": "빨강 · 25.0"
+    },
+    {
+     "id": "EXECUTOR",
+     "full": "모의 포지션 집행기",
+     "state": "blue",
+     "colorLabel": "파랑",
+     "score": -20.0,
+     "headline": "가상 진입 보류 — 최대 가상 포지션 6/6 도달",
+     "note": "파랑 · -20.0"
+    },
+    {
+     "id": "AUDITOR",
+     "full": "성과·승률 복기 감사관",
+     "state": "red",
+     "colorLabel": "빨강",
+     "score": 30.0,
+     "headline": "금지 단어 0건 · 원장 누적 1회 · 가상 청산 0건 · 승률 –",
+     "note": "통과 · 금지 단어 0/20"
+    }
+   ],
+   "timemachine": {
+    "ok": true,
+    "nSims": 10000,
+    "horizonDays": 10,
+    "probTargetPct": 51.62,
+    "probLowerPct": 24.01,
+    "probNeitherPct": 24.37,
+    "sampleReturns": 59
+   },
+   "entryGuide": {
+    "pullbackZone": {
+     "low": 214336.0,
+     "high": 218688.0
+    },
+    "breakoutPrice": 226953.0,
+    "targetPrice": 234675.0,
+    "stopPrice": 212325.0,
+    "rrRatio": "1.00",
+    "supportBasis": "20일선 2.7% 이격"
+   },
+   "rsi14": 54.7619,
+   "sma20": 217600.0,
+   "ret5": 5.67,
+   "ret20": 1.13
+  }
+ ],
+ "last_run_at": "2026-12-28T13:36:33+09:00",
+ "last_run_status": "ok",
+ "data_freshness": "LIVE",
  "data_source": "Yahoo Finance 공개 chart API (무료 · API 키 0)",
- "fx_usdkrw": 1400.0,
+ "fx_usdkrw": 1336.19,
  "trade_cost_note": "가상 체결 비용: 매수 0.03%% / 매도 KR 0.23%%(수수료+거래세) · US 0.03%%",
  "guards": {
   "realOrders": 0,
@@ -57,5 +1226,7 @@
   "checked": 20
  },
  "legal": "점검용 · 투자 권유 아님 · 가상 모의 기록(실거래 0건 · 계좌 연동 없음)",
- "reset_history": []
+ "reset_history": [],
+ "snapshot_at": "2026-12-28T13:36:33+09:00",
+ "halted_entries": false
 }
