@@ -353,3 +353,26 @@ table.tbl tr:last-child td { border-bottom: 0; }
 .sync-guide code, .sync-warn code, .sync-note code { font-family: var(--mono); font-size: 10.5px; color: var(--amber2); background: color-mix(in srgb, var(--amber) 10%, transparent); padding: 1px 4px; border-radius: 4px; }
 .sync-warn { font-size: 11px; line-height: 1.55; color: var(--amber); font-weight: 700; word-break: keep-all; }
 .sync-note { font-size: 11px; line-height: 1.55; color: var(--tx3); word-break: keep-all; }
+
+/* ── 전략 모드 세그먼트 · 동적 수급 배지/칩 · 🔥 수급TOP (2026-12-28) ── */
+.f .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.f .seg .preset { flex: 1 1 0; min-width: 0; text-align: center; }
+.dyn-badge {
+  margin-top: 6px; font-size: 12px; color: var(--tx2); line-height: 1.55;
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--line)); background: color-mix(in srgb, var(--amber) 6%, transparent);
+  border-radius: 10px; padding: 6px 9px; word-break: keep-all;
+}
+.dyn-badge b { color: var(--amber2); }
+.dyn-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.dyn-chips .dyn-k { font-size: 11px; color: var(--tx3); margin-right: 2px; align-self: center; }
+.chip.dyn { font-size: 10.5px; color: var(--tx); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); background: var(--bg2); }
+.chip.dyn i { font-style: normal; color: var(--amber); font-size: 10px; }
+.chip.dyn.us { border-color: color-mix(in srgb, var(--down) 45%, var(--line)); }
+.chip.flowtop {
+  color: #1a1204; border-color: #ffd166; font-weight: 900;
+  background: linear-gradient(180deg, #ffd166, #f7a81b);
+}
+.flowtop-tx { color: var(--amber2); }
+.cand.flow { border-color: color-mix(in srgb, var(--amber) 50%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--amber) 22%, transparent); }
+.realtime-note { margin-top: 6px; font-size: 10.5px; color: var(--tx3); line-height: 1.55; }
+.realtime-note b { color: var(--tx2); }

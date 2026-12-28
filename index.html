@@ -72,6 +72,9 @@
         </div>
       </div>
       <div class="cap" id="cap">레이더 준비 중 — 원장을 불러오면 7역할이 스캔을 시작합니다.</div>
+      <div class="dyn-badge" id="dynBadge">📊 스캔 종목 불러오는 중…</div>
+      <div class="dyn-chips" id="dynChips" aria-live="polite"></div>
+      <div class="realtime-note" id="realtimeNote">무료 공개 시세 기반 <b>준실시간</b>(Actions 30분 / PC 브라우저 1분~5분 캐시) · 초단위 실체결은 PC 전용 KIS OpenAPI 필요 · 투자 권유 아님 · 점검용 모의 매매</div>
     </section>
 
     <!-- ── 24시간 가동 컨트롤 ── -->
@@ -89,6 +92,13 @@
             <option value="KR">🇰🇷 한국장</option>
             <option value="US">🇺🇸 미국장</option>
           </select></label>
+        <div class="f"><span>전략 모드 <small id="strategyHint">⚡ 단타 수급 우선</small></span>
+          <div class="seg" id="strategySeg" role="group" aria-label="전략 모드 선택">
+            <button type="button" class="preset on" data-strategy="scalp_flow">⚡ 단타 수급 우선</button>
+            <button type="button" class="preset" data-strategy="balanced">균형</button>
+          </div>
+          <input type="hidden" id="inStrategy" value="scalp_flow">
+        </div>
         <label class="f"><span>후보 수 (최대 포지션)</span><input id="inPick" type="number" min="1" max="20" step="1" inputmode="numeric" value="6"></label>
         <label class="f"><span>상단 목표 %</span><input id="inUpper" type="number" min="0.5" max="30" step="0.5" inputmode="decimal" value="5"></label>
         <label class="f"><span>하단 기준 %</span><input id="inLower" type="number" min="-30" max="-0.5" step="0.5" inputmode="decimal" value="-5"></label>
@@ -126,6 +136,11 @@
         <button type="button" class="preset" data-krw="10000000">1,000만</button>
         <button type="button" class="preset" data-krw="30000000">3,000만</button>
         <button type="button" class="preset" data-krw="100000000">1억</button>
+      </div>
+      <div class="presets" id="strategyPresets" role="group" aria-label="단타·균형 목표/기준/추적 프리셋">
+        <span class="presets-k">전략 프리셋</span>
+        <button type="button" class="preset" data-upper="2.5" data-lower="-2" data-trail="1.5">⚡ 단타 (+2.5% / -2% / 추적 1.5%)</button>
+        <button type="button" class="preset" data-upper="5" data-lower="-5" data-trail="3">균형 (+5% / -5% / 추적 3%)</button>
       </div>
       <div class="btns">
         <button id="btnStart" class="btn primary" type="button">🟢 24시간 상시 가동</button>
@@ -219,6 +234,7 @@
   <footer class="foot">
     <p><b>독립 홈피 · 기존 donjul-api·Render·Aiven·nighthawk 영향 0% · 실돈 0원 · 계좌 연동 0건 · 출금 권한 0건 · 점검용(투자 권유 아님)</b></p>
     <p class="dim">이 홈피는 PC 브라우저 탭에서 24시간 자동 순환(로컬 원장)하고, GitHub Actions 독립 엔진이 30분마다 서버 원장을 따로 쌓습니다. 두 원장은 가상 1,000만 원 기본 · 실거래 0건으로만 동작합니다.<br>
+      <b>스캔 풀</b>: 코어 고정 100종목(KR 50 + US 50) + 매 회차 무료 공개 순위에서 자동 편입하는 <b>동적 수급 TOP</b>(최대 KR 10 + US 10) = 최대 120종목 · 실패 시 코어 100만으로 자동 폴백 · 보유 포지션은 절대 탈락 0건.<br>
       <b>1년 풀가동 안전 지표</b> · 365일 / 525,600회 용량 상한 ~250~300 KB (localStorage 5 MB의 6% 미만) · 월별 자동 롤업(monthly_summary 최대 120행) · 시세 TTL(장중 60초 · 장외 10분) · 429 지수 백오프 ON · 단일 시스템 격리</p>
     <p><a href="https://wewinjps.github.io/donjul-scanner/">← 돈줄스캐너 앱</a> · <a href="https://github.com/wewinjps/donjul-radar-engine">GitHub 저장소</a> · <a href="https://github.com/wewinjps/donjul-radar-engine/actions">Actions 실행 기록</a></p>
   </footer>

@@ -24,12 +24,13 @@ import math
 import os
 import random
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 SCHEMA_LEDGER = "donjul-radar-ledger-v2"
 SCHEMA_SNAPSHOT = "donjul-radar-snapshot-v1"
 CAPITAL_KRW = 10_000_000
@@ -42,7 +43,9 @@ DEFAULT_DATA_DIR = os.path.join(REPO_ROOT, "data")
 
 # ── 유니버스 (한국 KOSPI/KOSDAQ 대표 + 미국 대표 + 지수 · 전부 공개 시세) ─────────────
 UNIVERSE = [
+    # ── 코어 고정 풀 100종목 (KR 50 + US 50) — 기존 44종목 전부 유지(포지션 연속성) + 검증 추가 ──
     # yahoo symbol, code, 한글명, market, kind
+    # [KR 24 기존]
     ("005930.KS", "005930", "삼성전자", "KR", "KOSPI"),
     ("000660.KS", "000660", "SK하이닉스", "KR", "KOSPI"),
     ("373220.KS", "373220", "LG에너지솔루션", "KR", "KOSPI"),
@@ -67,6 +70,34 @@ UNIVERSE = [
     ("196170.KQ", "196170", "알테오젠", "KR", "KOSDAQ"),
     ("028300.KQ", "028300", "HLB", "KR", "KOSDAQ"),
     ("277810.KQ", "277810", "레인보우로보틱스", "KR", "KOSDAQ"),
+    # [KR 26 추가 — 2026-12-28 Yahoo 실측 200 검증]
+    ("005935.KS", "005935", "삼성전자우", "KR", "KOSPI"),
+    ("066570.KS", "066570", "LG전자", "KR", "KOSPI"),
+    ("033780.KS", "033780", "KT&G", "KR", "KOSPI"),
+    ("096770.KS", "096770", "SK이노베이션", "KR", "KOSPI"),
+    ("316140.KS", "316140", "우리금융지주", "KR", "KOSPI"),
+    ("028260.KS", "028260", "삼성물산", "KR", "KOSPI"),
+    ("000810.KS", "000810", "삼성화재", "KR", "KOSPI"),
+    ("011200.KS", "011200", "HMM", "KR", "KOSPI"),
+    ("010130.KS", "010130", "고려아연", "KR", "KOSPI"),
+    ("259960.KS", "259960", "크래프톤", "KR", "KOSPI"),
+    ("036570.KS", "036570", "엔씨소프트", "KR", "KOSPI"),
+    ("042660.KS", "042660", "한화오션", "KR", "KOSPI"),
+    ("329180.KS", "329180", "HD현대중공업", "KR", "KOSPI"),
+    ("064350.KS", "064350", "현대로템", "KR", "KOSPI"),
+    ("079550.KS", "079550", "LIG넥스원", "KR", "KOSPI"),
+    ("086520.KQ", "086520", "에코프로", "KR", "KOSDAQ"),
+    ("069500.KS", "069500", "KODEX 200", "KR", "ETF"),
+    ("229200.KS", "229200", "KODEX 코스닥150", "KR", "ETF"),
+    ("012450.KS", "012450", "한화에어로스페이스", "KR", "KOSPI"),
+    ("009540.KS", "009540", "HD한국조선해양", "KR", "KOSPI"),
+    ("047810.KS", "047810", "한국항공우주", "KR", "KOSPI"),
+    ("003670.KS", "003670", "포스코퓨처엠", "KR", "KOSPI"),
+    ("010140.KS", "010140", "삼성중공업", "KR", "KOSPI"),
+    ("011070.KS", "011070", "LG이노텍", "KR", "KOSPI"),
+    ("017670.KS", "017670", "SK텔레콤", "KR", "KOSPI"),
+    ("030200.KS", "030200", "KT", "KR", "KOSPI"),
+    # [US 20 기존]
     ("AAPL", "AAPL", "Apple", "US", "NASDAQ"),
     ("MSFT", "MSFT", "Microsoft", "US", "NASDAQ"),
     ("NVDA", "NVDA", "NVIDIA", "US", "NASDAQ"),
@@ -87,7 +118,64 @@ UNIVERSE = [
     ("COST", "COST", "Costco", "US", "NASDAQ"),
     ("ORCL", "ORCL", "Oracle", "US", "NYSE"),
     ("CRM", "CRM", "Salesforce", "US", "NYSE"),
+    # [US 30 추가 — 2026-12-28 Yahoo 실측 200 검증]
+    ("INTC", "INTC", "Intel", "US", "NASDAQ"),
+    ("ADBE", "ADBE", "Adobe", "US", "NASDAQ"),
+    ("CSCO", "CSCO", "Cisco", "US", "NASDAQ"),
+    ("QCOM", "QCOM", "Qualcomm", "US", "NASDAQ"),
+    ("TXN", "TXN", "Texas Instruments", "US", "NASDAQ"),
+    ("MU", "MU", "Micron", "US", "NASDAQ"),
+    ("UBER", "UBER", "Uber", "US", "NYSE"),
+    ("PYPL", "PYPL", "PayPal", "US", "NASDAQ"),
+    ("BRK-B", "BRK-B", "Berkshire Hathaway B", "US", "NYSE"),
+    ("BAC", "BAC", "Bank of America", "US", "NYSE"),
+    ("WFC", "WFC", "Wells Fargo", "US", "NYSE"),
+    ("GS", "GS", "Goldman Sachs", "US", "NYSE"),
+    ("MA", "MA", "Mastercard", "US", "NYSE"),
+    ("JNJ", "JNJ", "Johnson & Johnson", "US", "NYSE"),
+    ("ABBV", "ABBV", "AbbVie", "US", "NYSE"),
+    ("PG", "PG", "Procter & Gamble", "US", "NYSE"),
+    ("KO", "KO", "Coca-Cola", "US", "NYSE"),
+    ("PEP", "PEP", "PepsiCo", "US", "NASDAQ"),
+    ("WMT", "WMT", "Walmart", "US", "NYSE"),
+    ("HD", "HD", "Home Depot", "US", "NYSE"),
+    ("CVX", "CVX", "Chevron", "US", "NYSE"),
+    ("BA", "BA", "Boeing", "US", "NYSE"),
+    ("CAT", "CAT", "Caterpillar", "US", "NYSE"),
+    ("GE", "GE", "GE Aerospace", "US", "NYSE"),
+    ("SPY", "SPY", "SPDR S&P 500 ETF", "US", "ETF"),
+    ("QQQ", "QQQ", "Invesco QQQ", "US", "ETF"),
+    ("IWM", "IWM", "iShares Russell 2000", "US", "ETF"),
+    ("SOXX", "SOXX", "iShares Semiconductor", "US", "ETF"),
+    ("GLD", "GLD", "SPDR Gold Shares", "US", "ETF"),
+    ("MCD", "MCD", "McDonald's", "US", "NYSE"),
 ]
+
+# ── 동적 수급 편입 (매 회차 무료 공개 순위에서 자동 편입 · 코어 100 불변 · 총합 ≤ 120) ──
+DYNAMIC_KR_MAX = 10          # 한국 동적 수급 슬롯 최대 +10
+DYNAMIC_US_MAX = 10          # 미국 동적 수급 슬롯 최대 +10
+DYNAMIC_EXTRA_CANDIDATES = 3 # 실패 대비 예비 후보(시장별) — 상한(120)에는 포함되지 않음
+TOTAL_SCAN_CAP = 120         # 코어 100 + 동적 20 상한
+SNAPSHOT_BARS = 70           # 스냅샷 closes/volumes 최근 70개만 유지 (sma60·rsi14·vol_ratio·타임머신 충분)
+
+# 무료 공개 순위 소스 (0원 · API 키 0)
+NAVER_RANK_URL = ("https://stock.naver.com/api/domestic/market/stock/ranking"
+                  "?exchangeType=krx&index=0&size=30&listingType=%s&marketType=%s")
+NAVER_RANK_KEYS = ("tradingValueDesc", "tradingVolumeDesc", "changeRateDescUpAll")   # 거래대금 · 거래량 · 상승률
+YAHOO_SCREENER_URL = ("https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved"
+                      "?scrIds=%s&count=30&start=0")
+YAHOO_SCREENER_IDS = (("most_actives", "거래량"), ("day_gainers", "상승률"))
+
+KR_ETF_NAME_PREFIXES = ("KODEX", "TIGER", "ARIRANG", "KBSTAR", "HANARO", "SOL", "ACE", "PLUS",
+                        "RISE", "TIMEFOLIO", "히어로즈", "파워", "마이다스", "WOORI", "BNK")
+KR_ETF_NAME_WORDS = ("레버리지", "인버스", "선물", "ETN", "합성", "커버드콜", "채권", "금리")
+KR_MIN_PRICE = 1000.0            # 동전주 제외 (1,000원 미만)
+KR_MIN_TRADING_VALUE = 5.0e9     # 저유동성 제외 (거래대금 50억 미만)
+KR_MIN_VOLUME = 100_000          # 거래량 10만주 미만 제외
+US_MIN_PRICE = 3.0               # 동전주 제외 ($3 미만)
+US_MIN_VOLUME = 1_000_000        # 저유동성 제외 (100만주 미만)
+US_MIN_MCAP = 1.0e9              # 초소형주 제외 ($1B 미만)
+US_EXCHANGES = ("NMS", "NGM", "NCM", "NYQ")   # Nasdaq / NYSE 정규 상장만 (OTC 제외)
 
 INDICES = [
     ("^KS11", "KOSPI", "KR"),
@@ -124,11 +212,19 @@ DEFAULT_SETTINGS = {
     "order_mode": "equal",     # equal(자동 균등) | amount(1회 매수 금액) | pct(자본 대비 %)
     "order_amount_krw": 1000000,   # 1회 매수 금액(원) — order_mode='amount'
     "order_pct": 10.0,             # 1회 매수 비중(%) — order_mode='pct'
+    "strategy_mode": "scalp_flow",  # scalp_flow(⚡ 단타 수급 우선) | balanced(기존 균형)
 }
+STRATEGY_MODES = ("scalp_flow", "balanced")
+
+def norm_strategy_settings(st):
+    """전략 모드 정규화 — scalp_flow(⚡ 단타 수급 우선 · 기본) / balanced(기존 균형)"""
+    st["strategy_mode"] = st.get("strategy_mode") if st.get("strategy_mode") in STRATEGY_MODES else "scalp_flow"
+    return st
 
 
 def norm_money_settings(st):
-    """금액 설정 정규화 — capital_krw(시작 자본금) · order_mode · order_amount_krw · order_pct"""
+    """금액 설정 정규화 — capital_krw(시작 자본금) · order_mode · order_amount_krw · order_pct · strategy_mode"""
+    norm_strategy_settings(st)
     try:
         cap = float(st.get("capital_krw") or 0)
     except Exception:
@@ -347,28 +443,102 @@ class NetError(RuntimeError):
         self.status = status
 
 
-def http_get_json(url: str, timeout: int = 20, retries: int = 2):
+FETCH_SPACING_S = 0.28        # 전역 요청 간격(초/요청) — 100+ 동적 + 지수 포함 약 130요청 ≈ 40~60초
+FETCH_MAX_WORKERS = 4         # 동시 워커(간격 제한과 함께 429 방어)
+FETCH_MAX_429_BEFORE_STOP = 8 # 이번 실행에서 429 가 이만큼 나오면 재시도 중단 → 직전 스냅샷 폴백
+
+
+class RateGate:
+    """전역 요청 간격 제한 + 429/5xx 적응형 지수 백오프 (모든 워커 공유 · 0원 방어)"""
+    def __init__(self, spacing=FETCH_SPACING_S):
+        self.lock = threading.Lock()
+        self.base_spacing = float(spacing)
+        self.spacing = float(spacing)
+        self.next_at = 0.0
+        self.pause_until = 0.0
+        self.hits_429 = 0
+        self.hits_5xx = 0
+        self.timeouts = 0
+        self.requests = 0
+        self.retries = 0
+        self._start = time.time()
+
+    def wait(self):
+        with self.lock:
+            now = time.time()
+            t = max(now, self.next_at, self.pause_until)
+            self.next_at = t + self.spacing
+            self.requests += 1
+        delay = t - time.time()
+        if delay > 0:
+            time.sleep(delay)
+
+    def on_throttle(self, status, attempt):
+        with self.lock:
+            if status == 429:
+                self.hits_429 += 1
+                self.spacing = min(1.5, max(self.spacing * 1.5, 0.45))   # 429 → 간격 확대
+                cool = min(8.0, 1.5 * (2 ** attempt)) + random.random() * 0.4
+                self.pause_until = max(self.pause_until, time.time() + cool)
+            else:
+                self.hits_5xx += 1
+                self.spacing = min(1.0, self.spacing * 1.15)
+                cool = min(4.0, 0.7 * (2 ** attempt)) + random.random() * 0.25
+                self.pause_until = max(self.pause_until, time.time() + cool)
+            return cool
+
+    def elapsed(self):
+        return round(time.time() - self._start, 1)
+
+    def stats(self):
+        return {
+            "requests": self.requests, "retries": self.retries,
+            "hits_429": self.hits_429, "hits_5xx": self.hits_5xx, "timeouts": self.timeouts,
+            "elapsed_sec": self.elapsed(), "spacing_s": round(self.base_spacing, 2),
+        }
+
+
+def http_get_json(url: str, timeout: int = 20, retries: int = 2, gate=None, headers=None):
+    """JSON GET — RateGate 간격 제한 + 429/5xx 지수 백오프 1~2회 재시도 (429 폭주 시 즉시 중단)"""
     last = None
     last_status = None
     for attempt in range(retries + 1):
+        if gate is not None:
+            gate.wait()
         try:
-            req = urllib.request.Request(url, headers={
+            hdrs = {
                 "User-Agent": UA,
                 "Accept": "application/json,text/plain,*/*",
                 "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8",
-            })
+            }
+            if headers:
+                hdrs.update(headers)
+            req = urllib.request.Request(url, headers=hdrs)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw)
         except Exception as e:  # noqa: BLE001
             last = e
             code = getattr(e, "code", None)
-            if code is not None:
-                last_status = int(code)
-            if last_status == 429:
-                break            # 429 는 재시도해도 더 막힘 — 바로 백오프로
-            if attempt < retries:
-                time.sleep(1.2 * (attempt + 1))
+            last_status = int(code) if code is not None else None
+            retryable = last_status in (429, 500, 502, 503, 504) or last_status is None
+            if not retryable or attempt >= retries:
+                break
+            if gate is not None and last_status == 429 and gate.hits_429 >= FETCH_MAX_429_BEFORE_STOP:
+                break        # 429 폭주 — 재시도 중단하고 직전 스냅샷 폴백에 맡긴다
+            if gate is not None:
+                gate.retries += 1
+                if last_status == 429:
+                    gate.on_throttle(429, attempt)
+                elif last_status is None:
+                    with gate.lock:
+                        gate.timeouts += 1
+                        cool = 0.6 * (attempt + 1) + random.random() * 0.2
+                        gate.pause_until = max(gate.pause_until, time.time() + cool)
+                else:
+                    gate.on_throttle(last_status, attempt)
+            else:
+                time.sleep(min(4.0, 1.0 * (2 ** attempt)) + random.random() * 0.2)
     raise NetError("HTTP 실패: %s (%s)" % (url, last), status=last_status)
 
 
@@ -413,12 +583,12 @@ def backoff_remain_sec(led):
 # ═══════════════════════════════════════════════════════════════════════════
 # 시세 (Yahoo Finance 공개 chart API · API 키 0 · 무료)
 # ═══════════════════════════════════════════════════════════════════════════
-def fetch_chart(symbol: str):
+def fetch_chart(symbol: str, gate=None):
     """Yahoo chart API 단일 심볼 조회 → {price, changePct, closes[], volumes[], currency, name}"""
     q = urllib.parse.quote(symbol, safe="")
     url = ("https://query1.finance.yahoo.com/v8/finance/chart/%s"
            "?range=3mo&interval=1d&includePrePost=false" % q)
-    j = http_get_json(url)
+    j = http_get_json(url, gate=gate)
     res = ((j or {}).get("chart") or {}).get("result") or []
     if not res:
         raise RuntimeError("빈 차트 응답: %s" % symbol)
@@ -445,29 +615,30 @@ def fetch_chart(symbol: str):
     if chg is None:
         prev = closes[-2] if len(closes) >= 2 else closes[-1]
         chg = (price - prev) / prev * 100.0 if prev else 0.0
+    n = SNAPSHOT_BARS
     return {
         "symbol": symbol,
         "price": float(price),
         "changePct": float(chg),
-        "closes": closes[-70:],
-        "volumes": volumes[-70:],
-        "highs": highs[-70:],
-        "lows": lows[-70:],
+        "closes": closes[-n:],
+        "volumes": volumes[-n:],
+        "highs": highs[-n:],
+        "lows": lows[-n:],
         "currency": meta.get("currency") or "",
         "name": meta.get("longName") or meta.get("shortName") or symbol,
     }
 
 
-def fetch_fx_usdkrw(last_known=None):
+def fetch_fx_usdkrw(last_known=None, gate=None):
     """USD/KRW — Yahoo KRW=X 우선, 실패 시 frankfurter.dev(무료·키 없음) → 마지막 값 → 1400"""
     try:
-        c = fetch_chart("KRW=X")
+        c = fetch_chart("KRW=X", gate=gate)
         if c and c["price"] and 500 < c["price"] < 5000:
             return round(float(c["price"]), 2), "yahoo"
     except Exception:
         pass
     try:
-        j = http_get_json("https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW", timeout=15)
+        j = http_get_json("https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW", timeout=15, gate=gate)
         v = safe_float(((j or {}).get("rates") or {}).get("KRW"))
         if v:
             return round(float(v), 2), "frankfurter"
@@ -478,52 +649,403 @@ def fetch_fx_usdkrw(last_known=None):
     return 1400.0, "fallback-default"
 
 
-def fetch_market():
-    """유니버스 + 지수 + 환율을 한 번에 조회 → (snapshot dict, errors list)"""
-    errors = []
-    quotes = []
-    indices = {}
+# ═══════════════════════════════════════════════════════════════════════════
+# 동적 수급 TOP 자동 편입 (0원 공개 순위 · 매 회차 · 실패 시 코어 100 자동 폴백)
+#   · KR: stock.naver.com 공개 순위 API (거래대금 · 거래량 · 상승률 × KOSPI/KOSDAQ)
+#   · US: Yahoo Finance 공개 screener (most_actives · day_gainers)
+#   · 코어 100 불변 · 보유 포지션 절대 탈락 0 · 총합 ≤ 120종목
+# ═══════════════════════════════════════════════════════════════════════════
+def _kr_norm_item(it, mkt):
+    krx = it.get("krx") or {}
+    code = str(it.get("itemCode") or "").strip()
+    if not code:
+        return None
+    return {
+        "code": code, "name": str(it.get("itemName") or code).strip(),
+        "market": "KR", "kind": mkt,
+        "price": safe_float(krx.get("currentPrice"), 0.0) or 0.0,
+        "changePct": safe_float(krx.get("changeRate"), 0.0) or 0.0,
+        "volume": safe_float(krx.get("tradingVolume"), 0.0) or 0.0,
+        "value": safe_float(krx.get("tradingValue"), 0.0) or 0.0,
+        "tradable": (str(krx.get("tradableStatus") or "tradable") == "tradable" and
+                     str(krx.get("tradableStatusCode") or "ok") == "ok"),
+    }
 
-    def job(item):
-        ysym = item[0].replace("IDX:", "")
+
+def kr_flow_eligible(it):
+    """동적 KR 편입 필터 — 우선주·스팩·리츠·ETF/ETN·동전주·저유동성·관리/거래정지 제외"""
+    code, name = it["code"], it["name"]
+    up = name.upper()
+    if not it.get("tradable"):
+        return False
+    if len(code) == 6 and code[-1] in "579KL":           # 우선주 (끝자리 5·7·9·K·L)
+        return False
+    if "스팩" in name or "리츠" in name:                  # SPAC · 리츠
+        return False
+    if any(up.startswith(p) for p in KR_ETF_NAME_PREFIXES):
+        return False
+    if any(w in name for w in KR_ETF_NAME_WORDS):          # 레버리지·인버스·선물·ETN 등
+        return False
+    if it["price"] < KR_MIN_PRICE:                         # 동전주
+        return False
+    if it["value"] < KR_MIN_TRADING_VALUE:                 # 저유동성 (거래대금 50억 미만)
+        return False
+    if it["volume"] < KR_MIN_VOLUME:
+        return False
+    return True
+
+
+def _us_norm_item(q):
+    sym = str(q.get("symbol") or "").upper().strip()
+    return {
+        "code": sym, "symbol": sym,
+        "name": str(q.get("shortName") or q.get("longName") or sym).strip(),
+        "market": "US", "kind": "NASDAQ" if str(q.get("exchange") or "") in ("NMS", "NGM", "NCM") else "NYSE",
+        "price": safe_float(q.get("regularMarketPrice"), 0.0) or 0.0,
+        "changePct": safe_float(q.get("regularMarketChangePercent"), 0.0) or 0.0,
+        "volume": safe_float(q.get("regularMarketVolume"), 0.0) or 0.0,
+        "value": (safe_float(q.get("regularMarketVolume"), 0.0) or 0.0) * (safe_float(q.get("regularMarketPrice"), 0.0) or 0.0),
+        "mcap": safe_float(q.get("marketCap"), 0.0) or 0.0,
+        "quoteType": str(q.get("quoteType") or ""),
+        "exchange": str(q.get("exchange") or ""),
+    }
+
+
+def us_flow_eligible(it):
+    """동적 US 편입 필터 — EQUITY·정규 상장(Nasdaq/NYSE)·$3 이상·거래량 100만+·시총 $1B+·워런트/우선주 제외"""
+    sym, nm = it["symbol"], it["name"].lower()
+    if not sym or len(sym) > 6:
+        return False
+    if any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ-" for c in sym):
+        return False
+    if it.get("quoteType") != "EQUITY":
+        return False
+    if it.get("exchange") not in US_EXCHANGES:
+        return False
+    if it["price"] < US_MIN_PRICE:
+        return False
+    if it["volume"] < US_MIN_VOLUME:
+        return False
+    if it["mcap"] and it["mcap"] < US_MIN_MCAP:
+        return False
+    if "warrant" in nm or "preferred" in nm or " rights" in nm:
+        return False
+    return True
+
+
+def _pick_from_lanes(lanes, quotas, slots, extra, is_excluded):
+    """레인(정렬된 후보 리스트)에서 quota 만큼 편입 → 남은 슬롯 → 예비 후보(실패 대비)까지."""
+    picked = []
+    used = set()
+
+    def take(lane, n):
+        tag, items, _metric = lane
+        got = 0
+        for rank, it in enumerate(items, 1):
+            if got >= n:
+                break
+            key = it["key"]
+            if key in used or is_excluded(it):
+                continue
+            used.add(key)
+            picked.append(it["out"](tag, rank))
+            got += 1
+
+    for lane, qn in zip(lanes, quotas):
+        if qn > 0:
+            take(lane, qn)
+    # 남은 슬롯 → 예비 후보(+EXTRA) 까지 레인 순서대로
+    target = slots + extra
+    guard = 0
+    while len(picked) < target and guard < 60:
+        guard += 1
+        before = len(picked)
+        for lane in lanes:
+            if len(picked) >= target:
+                break
+            take(lane, 1)
+        if len(picked) == before:
+            break
+    return picked
+
+
+def select_dynamic_flow(exclude_codes, exclude_syms, kr_slots, us_slots, gate):
+    """동적 수급 TOP 후보 선정 → {"kr": [...], "us": [...], "sources_status": {...}, "source_notes": {...}}"""
+    out = {"kr": [], "us": [], "sources_status": {"kr": "fallback", "us": "fallback"}, "source_notes": {}}
+
+    # ── KR: 네이버 금융 공개 순위 (거래대금 · 거래량 · 상승률 × KOSPI/KOSDAQ = 6요청) ──
+    req = ok = 0
+    errs = []
+    raw = {"tradingValueDesc": [], "tradingVolumeDesc": [], "changeRateDescUpAll": []}
+    for key in NAVER_RANK_KEYS:
+        for mkt in ("KOSPI", "KOSDAQ"):
+            req += 1
+            try:
+                j = http_get_json(NAVER_RANK_URL % (key, mkt), timeout=12, retries=1, gate=gate,
+                                  headers={"Referer": "https://stock.naver.com/"})
+                for it in (j or {}).get("items") or []:
+                    n = _kr_norm_item(it, mkt)
+                    if n:
+                        raw[key].append(n)
+                ok += 1
+            except Exception as e:  # noqa: BLE001
+                errs.append("%s/%s: %s" % (key, mkt, str(e)[:70]))
+    out["sources_status"]["kr"] = "ok" if (req and ok == req) else ("partial" if ok > 0 else "fallback")
+    out["source_notes"]["kr"] = {"requests": "%d/%d" % (ok, req), "errors": errs[:3]}
+    if kr_slots > 0 and ok > 0:
+        metric = {"tradingValueDesc": ("value", "거래대금"), "tradingVolumeDesc": ("volume", "거래량"),
+                  "changeRateDescUpAll": ("changePct", "상승률")}
+        lanes = []
+        for key in NAVER_RANK_KEYS:
+            mk, tag = metric[key]
+            items = sorted(raw[key], key=lambda x: x.get(mk) or 0.0, reverse=True)
+            norm = []
+            for it in items:
+                if not kr_flow_eligible(it):
+                    continue
+                norm.append({
+                    "key": it["code"],
+                    "it": it,
+                    "out": (lambda tag_, rank_, _it=it: {
+                        "symbol": _it["code"] + (".KS" if _it["kind"] == "KOSPI" else ".KQ"),
+                        "code": _it["code"], "name": _it["name"], "market": "KR", "kind": _it["kind"],
+                        "source": "dynamic_kr", "flow_tag": tag_, "flow_rank": rank_,
+                    }),
+                })
+            lanes.append((tag, norm, mk))
+        quotas = [min(kr_slots, 4), min(max(0, kr_slots - 4), 3), 0]
+        quotas[2] = max(0, kr_slots - quotas[0] - quotas[1])
+        out["kr"] = _pick_from_lanes(lanes, quotas, kr_slots, DYNAMIC_EXTRA_CANDIDATES,
+                                     lambda x: (x["key"] in exclude_codes))
+
+    # ── US: Yahoo Finance 공개 screener (most_actives · day_gainers = 2요청) ──
+    req2 = ok2 = 0
+    errs2 = []
+    lanes2 = []
+    for scr, tag in YAHOO_SCREENER_IDS:
+        req2 += 1
         try:
-            c = fetch_chart(ysym)
-            return ("quote", item, c)
+            j = http_get_json(YAHOO_SCREENER_URL % scr, timeout=12, retries=1, gate=gate)
+            qs = ((((j or {}).get("finance") or {}).get("result") or [{}])[0] or {}).get("quotes") or []
+            items = [_us_norm_item(q) for q in qs]
+            items = [x for x in items if x["symbol"]]
+            ok2 += 1
+            if tag == "거래량":
+                items.sort(key=lambda x: x.get("volume") or 0.0, reverse=True)
+            else:
+                items.sort(key=lambda x: x.get("changePct") or 0.0, reverse=True)
+            norm = []
+            for it in items:
+                if not us_flow_eligible(it):
+                    continue
+                norm.append({
+                    "key": it["symbol"],
+                    "it": it,
+                    "out": (lambda tag_, rank_, _it=it: {
+                        "symbol": _it["symbol"], "code": _it["symbol"], "name": _it["name"],
+                        "market": "US", "kind": _it["kind"],
+                        "source": "dynamic_us", "flow_tag": tag_, "flow_rank": rank_,
+                    }),
+                })
+            lanes2.append((tag, norm, "volume" if tag == "거래량" else "changePct"))
         except Exception as e:  # noqa: BLE001
-            return ("err", item, str(e))
+            errs2.append("%s: %s" % (scr, str(e)[:70]))
+    out["sources_status"]["us"] = "ok" if (req2 and ok2 == req2) else ("partial" if ok2 > 0 else "fallback")
+    out["source_notes"]["us"] = {"requests": "%d/%d" % (ok2, req2), "errors": errs2[:3]}
+    if us_slots > 0 and ok2 > 0:
+        quotas2 = [min(us_slots, 6), max(0, us_slots - min(us_slots, 6))]
+        out["us"] = _pick_from_lanes(lanes2, quotas2, us_slots, DYNAMIC_EXTRA_CANDIDATES,
+                                     lambda x: (x["key"] in exclude_syms))
+    return out
 
-    tasks = [(u[0], u[1], u[2], u[3], u[4]) for u in UNIVERSE] + \
-            [("IDX:" + i[0], i[0], i[1], i[2], "INDEX") for i in INDICES]
-    with ThreadPoolExecutor(max_workers=6) as ex:
+
+def collect_held_extra(led):
+    """보유 가상 포지션 중 코어 100 밖 종목 — 절대 탈락 금지(추적·청산 연속성) 위해 추가 조회"""
+    core = {u[0] for u in UNIVERSE}
+    out = []
+    seen = set()
+    for p in led.get("positions") or []:
+        ys = p.get("ySymbol") or p.get("symbol")
+        if not ys or ys in core or ys in seen:
+            continue
+        seen.add(ys)
+        out.append({
+            "symbol": ys, "code": str(p.get("code") or ys.split(".")[0]),
+            "name": p.get("name") or ys,
+            "market": p.get("market") or ("KR" if ys.endswith((".KS", ".KQ")) else "US"),
+            "kind": "HELD",
+        })
+    return out
+
+
+def fetch_market(plan=None, held_extra=None, old_snap=None, gate=None):
+    """코어 100 + 동적 수급(KR/US) + 보유 추가 + 지수 + 환율 조회 → (snapshot, errors)
+       · 실패 종목은 직전 스냅샷(old_snap) 값으로 폴백(fallback=True, 가격 변동 없음 정직 표기)
+       · 동적 소스 실패 시 해당 시장 동적 슬롯만 건너뛰고 코어 100 으로 정상 실행"""
+    gate = gate or RateGate(FETCH_SPACING_S)
+    plan = plan or {}
+    held_extra = held_extra or []
+    old_snap = old_snap or {}
+    kr_slots = int(plan.get("kr_slots", DYNAMIC_KR_MAX) or 0)
+    us_slots = int(plan.get("us_slots", DYNAMIC_US_MAX) or 0)
+    dyn_kr_plan = list(plan.get("kr") or [])
+    dyn_us_plan = list(plan.get("us") or [])
+    core_syms = {u[0] for u in UNIVERSE}
+
+    errors = []
+    tasks = []
+    for u in UNIVERSE:
+        tasks.append(("core", u[0], u[1], u[2], u[3], u[4], None, None))
+    for d in dyn_kr_plan:
+        if d["symbol"] not in core_syms:
+            tasks.append(("dyn_kr", d["symbol"], d["code"], d["name"], "KR", d.get("kind") or "KOSPI", d.get("flow_tag"), d.get("flow_rank")))
+    for d in dyn_us_plan:
+        if d["symbol"] not in core_syms:
+            tasks.append(("dyn_us", d["symbol"], d["code"], d["name"], "US", d.get("kind") or "NASDAQ", d.get("flow_tag"), d.get("flow_rank")))
+    for h in held_extra:
+        if h["symbol"] not in core_syms:
+            tasks.append(("held", h["symbol"], h["code"], h["name"], h["market"], h.get("kind") or "HELD", None, None))
+    for i in INDICES:
+        tasks.append(("index", i[0], i[0], i[1], i[2], "INDEX", None, None))
+
+    fetched = {}
+
+    def job(t):
+        kind, ysym = t[0], t[1]
+        try:
+            c = fetch_chart(ysym, gate=gate)
+            return (kind, ysym, c, None)
+        except Exception as e:  # noqa: BLE001
+            return (kind, ysym, None, str(e))
+
+    with ThreadPoolExecutor(max_workers=FETCH_MAX_WORKERS) as ex:
         futs = [ex.submit(job, t) for t in tasks]
         for f in as_completed(futs):
-            kind, item, payload = f.result()
-            if kind == "err":
-                errors.append("%s: %s" % (item[0], payload))
-                continue
-            ysym, code, name, market, knd = item
-            c = payload
-            if knd == "INDEX":
-                indices[code] = {
-                    "ySymbol": ysym.replace("IDX:", ""),
-                    "name": name, "market": market,
-                    "price": r4(c["price"]), "changePct": r4(c["changePct"]),
-                    "closes": [r4(x) for x in c["closes"]],
-                }
+            kind, ysym, c, err = f.result()
+            if err:
+                errors.append("%s: %s" % (ysym, err))
             else:
-                quotes.append({
-                    "symbol": ysym, "code": code, "name": name,
-                    "market": market, "kind": knd,
-                    "currency": c["currency"] or ("KRW" if market == "KR" else "USD"),
-                    "price": r4(c["price"]), "changePct": r4(c["changePct"]),
-                    "closes": [r4(x) for x in c["closes"]],
-                    "volumes": [round(float(x), 0) for x in c["volumes"]],
-                })
+                fetched[(kind, ysym)] = c
 
-    # 정렬: 유니버스 순서 유지
-    order = {u[0]: i for i, u in enumerate(UNIVERSE)}
-    quotes.sort(key=lambda q: order.get(q["symbol"], 999))
-    fx, fx_src = fetch_fx_usdkrw()
+    old_by_sym = {}
+    for q in (old_snap.get("quotes") or []):
+        if isinstance(q, dict) and q.get("symbol"):
+            old_by_sym[q["symbol"]] = q
+    old_idx = old_snap.get("indices") or {}
+
+    def quote_of(kind, ysym, code, name, market, knd, source, flow_tag=None, flow_rank=None):
+        c = fetched.get((kind, ysym))
+        if c is not None:
+            q = {
+                "symbol": ysym, "code": code, "name": name,
+                "market": market, "kind": knd,
+                "currency": c["currency"] or ("KRW" if market == "KR" else "USD"),
+                "price": r4(c["price"]), "changePct": r4(c["changePct"]),
+                "closes": [r4(x) for x in c["closes"]],
+                "volumes": [round(float(x), 0) for x in c["volumes"]],
+                "source": source,
+            }
+        elif ysym in old_by_sym:
+            q = copy.deepcopy(old_by_sym[ysym])
+            q["source"] = source
+            q["fallback"] = True
+        else:
+            return None
+        if flow_tag is not None:
+            q["flow_tag"] = flow_tag
+            q["flow_rank"] = flow_rank
+        return q
+
+    quotes = []
+    indices = {}
+    backfilled = []
+
+    # 1) 코어 100 (실패 시 직전 스냅샷 폴백)
+    for u in UNIVERSE:
+        q = quote_of("core", u[0], u[1], u[2], u[3], u[4], "core")
+        if q:
+            if q.get("fallback"):
+                backfilled.append(u[0])
+            quotes.append(q)
+
+    # 2) 동적 수급 KR/US — 성공(또는 직전 스냅샷 보유) 순서대로 슬롯 상한까지
+    dyn_meta = []
+    kr_added = 0
+    for d in dyn_kr_plan:
+        if kr_added >= kr_slots or len(quotes) >= TOTAL_SCAN_CAP:
+            break
+        if d["symbol"] in core_syms:
+            continue
+        q = quote_of("dyn_kr", d["symbol"], d["code"], d["name"], "KR", d.get("kind") or "KOSPI",
+                     "dynamic_kr", d.get("flow_tag"), d.get("flow_rank"))
+        if not q:
+            continue
+        if q.get("fallback"):
+            backfilled.append(d["symbol"])
+        quotes.append(q)
+        kr_added += 1
+        dyn_meta.append({"symbol": d["symbol"], "code": d["code"], "name": d["name"], "market": "KR",
+                         "source": "dynamic_kr", "flow_tag": d.get("flow_tag"), "flow_rank": d.get("flow_rank"),
+                         "fallback": bool(q.get("fallback"))})
+    us_added = 0
+    for d in dyn_us_plan:
+        if us_added >= us_slots or len(quotes) >= TOTAL_SCAN_CAP:
+            break
+        if d["symbol"] in core_syms:
+            continue
+        q = quote_of("dyn_us", d["symbol"], d["code"], d["name"], "US", d.get("kind") or "NASDAQ",
+                     "dynamic_us", d.get("flow_tag"), d.get("flow_rank"))
+        if not q:
+            continue
+        if q.get("fallback"):
+            backfilled.append(d["symbol"])
+        quotes.append(q)
+        us_added += 1
+        dyn_meta.append({"symbol": d["symbol"], "code": d["code"], "name": d["name"], "market": "US",
+                         "source": "dynamic_us", "flow_tag": d.get("flow_tag"), "flow_rank": d.get("flow_rank"),
+                         "fallback": bool(q.get("fallback"))})
+
+    # 3) 보유 추가(코어·동적에 이미 포함된 심볼은 제외) — 절대 탈락 금지
+    have = {q["symbol"] for q in quotes}
+    for h in held_extra:
+        if h["symbol"] in have:
+            continue
+        q = quote_of("held", h["symbol"], h["code"], h["name"], h["market"], h.get("kind") or "HELD", "held")
+        if q:
+            if q.get("fallback"):
+                backfilled.append(h["symbol"])
+            quotes.append(q)
+            have.add(h["symbol"])
+
+    # 4) 지수
+    for i in INDICES:
+        kind, ysym, code, name, market = "index", i[0], i[0], i[1], i[2]
+        c = fetched.get((kind, ysym))
+        if c is not None:
+            indices[code] = {
+                "ySymbol": ysym, "name": name, "market": market,
+                "price": r4(c["price"]), "changePct": r4(c["changePct"]),
+                "closes": [r4(x) for x in c["closes"]],
+            }
+        elif isinstance(old_idx.get(code), dict):
+            indices[code] = copy.deepcopy(old_idx[code])
+
+    fx, fx_src = fetch_fx_usdkrw(last_known=old_snap.get("fx_usdkrw"), gate=gate)
+
+    status = plan.get("sources_status") or {"kr": "fallback", "us": "fallback"}
+    notes = plan.get("source_notes") or {}
+    dynamic_summary = {
+        "base_count": len(UNIVERSE),
+        "base_kr": sum(1 for u in UNIVERSE if u[3] == "KR"),
+        "base_us": sum(1 for u in UNIVERSE if u[3] == "US"),
+        "dynamic_kr": kr_added, "dynamic_us": us_added,
+        "dynamic_symbols": dyn_meta,
+        "sources_status": status,
+        "source_notes": notes,
+        "updated_at": iso_now(),
+        "note": "무료 공개 순위(네이버 금융 · Yahoo Finance) 기준 준실시간 · Actions 30분 주기 · 투자 권유 아님",
+    }
+
     snap = {
         "schema": SCHEMA_SNAPSHOT,
         "at": iso_now(),
@@ -532,8 +1054,11 @@ def fetch_market():
         "fx_source": fx_src,
         "indices": indices,
         "quotes": quotes,
-        "errors": errors[:10],
-        "source": "Yahoo Finance 공개 chart API · API 키 0원 · 무료",
+        "dynamic_summary": dynamic_summary,
+        "errors": errors[:20],
+        "fallback_symbols": backfilled[:30],
+        "fetch_stats": gate.stats(),
+        "source": "Yahoo Finance 공개 chart API · 네이버 금융 공개 순위 · API 키 0원 · 무료",
         "note": "공개 시세 기준 · 지연/장외 가능 · 점검용(투자 권유 아님)",
     }
     return snap, errors
@@ -1070,7 +1595,10 @@ def start_of_day_equity(led):
 # ═══════════════════════════════════════════════════════════════════════════
 # 스캔 점수 · 후보 선별
 # ═══════════════════════════════════════════════════════════════════════════
-def scan_score(q, ind):
+def scan_score(q, ind, strategy_mode="balanced"):
+    """후보 정렬 점수 — balanced(기존 균형) / scalp_flow(⚡ 단타 수급 우선: FLOW 비중 확대 + 동적 수급 +15)"""
+    if strategy_mode == "scalp_flow":
+        return scan_score_scalp_flow(q, ind)
     sc = 0.0
     sc += cap(ind["changePct"], -15.0, 15.0) * 0.8
     sc += cap(ind["ret5"], -20.0, 20.0) * 0.55
@@ -1078,6 +1606,32 @@ def scan_score(q, ind):
     sc += 8.0 if (ind["sma20"] and ind["price"] >= ind["sma20"]) else -5.0
     sc += 5.0 if (ind["sma20"] and ind["sma60"] and ind["sma20"] >= ind["sma60"]) else -3.0
     sc -= cap(ind["vol_pct"] - 25.0, 0.0, 60.0) * 0.25
+    return round(sc, 2)
+
+
+def scan_score_scalp_flow(q, ind):
+    """⚡ 단타 수급 우선 점수 — FLOW(거래량 배수·일변동성·당일 등락률) 비중 확대
+       + 동적 수급 편입(source=dynamic_kr|dynamic_us · 매 회차 거래대금/거래량/상승률 TOP) +15 가산.
+       (점수는 후보 정렬용 — 과열·폭락 등 RISK 차단은 7역할 판정이 그대로 걸러낸다)"""
+    sc = 0.0
+    chg = ind["changePct"]
+    vr = ind.get("vol_ratio") or 1.0
+    sc += cap(chg, -15.0, 15.0) * 1.10
+    sc += cap(ind["ret5"], -20.0, 20.0) * 0.30
+    sc += cap(ind["ret20"], -40.0, 40.0) * 0.12
+    sc += 6.0 if (ind["sma20"] and ind["price"] >= ind["sma20"]) else -6.0
+    sc += 3.0 if (ind["sma20"] and ind["sma60"] and ind["sma20"] >= ind["sma60"]) else -3.0
+    # ── FLOW 비중 확대 ──
+    sc += cap((vr - 1.0) * 14.0, -14.0, 42.0)                 # 거래량 배수(평균 20일 대비)
+    sc += cap(chg, -12.0, 12.0) * 1.25                        # 당일 등락률
+    sc += cap(ind.get("vol_of_day") or 0.0, 0.0, 12.0) * 0.9  # 일변동성
+    if chg > 0 and vr >= 1.5:
+        sc += 10.0                                             # 거래량 실린 상승
+    sc -= cap(ind["vol_pct"] - 25.0, 0.0, 60.0) * 0.08
+    if (q.get("source") or "") in ("dynamic_kr", "dynamic_us"):
+        sc += 15.0                                             # 동적 수급 TOP 우선 가산
+    if ind.get("overheated"):
+        sc = min(sc, 25.0)                                     # 과열(당일 +12%·RSI 78·20일선 +25% 이격)은 정렬 상한 25점 → 7역할 RISK 보류 유지 + 비과열 수급주가 TOP 6 로
     return round(sc, 2)
 
 
@@ -1101,6 +1655,8 @@ def run_cycle(led, snapshot, source="actions"):
     trail = float(settings["trail_pct"])
     max_pick = max(1, int(settings["candidate_count"]))
     scope = str(settings.get("market_scope") or "ALL").upper()
+    strategy_mode = settings.get("strategy_mode") if settings.get("strategy_mode") in STRATEGY_MODES else "scalp_flow"
+    settings["strategy_mode"] = strategy_mode
     fx = float(snapshot.get("fx_usdkrw") or led.get("fx_usdkrw") or 1400.0)
     led["fx_usdkrw"] = round(fx, 2)
 
@@ -1233,7 +1789,7 @@ def run_cycle(led, snapshot, source="actions"):
         ind = ind_by_sym.get(q["symbol"])
         if not ind:
             continue
-        scope_quotes.append((q, ind, scan_score(q, ind)))
+        scope_quotes.append((q, ind, scan_score(q, ind, strategy_mode)))
 
     scope_quotes.sort(key=lambda x: x[2], reverse=True)
     picked = scope_quotes[:max_pick]
@@ -1296,6 +1852,9 @@ def run_cycle(led, snapshot, source="actions"):
             "entryGuide": build_entry_guide(ind, upper, lower, tm),
             "rsi14": r4(ind["rsi14"]), "sma20": r2(ind["sma20"]),
             "ret5": r2(ind["ret5"]), "ret20": r2(ind["ret20"]),
+            "source": q.get("source") or "core",
+            "flowTag": q.get("flow_tag"), "flowRank": q.get("flow_rank"),
+            "volRatio": r2(ind.get("vol_ratio")),
         }
 
         # ── 5) 가상 진입 (eligible 이면) ───────────────────────────────
@@ -1431,6 +1990,10 @@ def run_cycle(led, snapshot, source="actions"):
         "reason": focus["reason"] if focus else "",
         "scanCount": len(scope_quotes),
         "candidateCount": len(candidates),
+        "strategyMode": strategy_mode,
+        "source": focus.get("source") if focus else None,
+        "flowTag": focus.get("flowTag") if focus else None,
+        "volRatio": focus.get("volRatio") if focus else None,
         "focus": focus,
     }
     led["word_audit"] = wa
@@ -1443,6 +2006,7 @@ def run_cycle(led, snapshot, source="actions"):
         "run": run_no, "at": short_at(at), "source": source, "status": "ok",
         "data_freshness": fresh, "scanCount": len(scope_quotes),
         "candidates": len(candidates),
+        "strategy": strategy_mode,
         "entered": len(opened), "exited": len(auto_closed),
         "equityKrw": int(round(pf["equityKrw"])), "pnlPct": nshort(pf["netPnlPct"]),
         "focus": {"symbol": focus["symbol"], "name": focus["name"], "verdict": focus["verdict"]} if focus else None,
@@ -1509,8 +2073,10 @@ def run_cycle(led, snapshot, source="actions"):
 def apply_overrides(led, market=None, upper_pct=None, lower_pct=None, trail_pct=None,
                     candidate_count=None, target_runs=None, interval_minutes=None,
                     interval_seconds=None, capital_krw=None, order_mode=None,
-                    order_amount_krw=None, order_pct=None):
+                    order_amount_krw=None, order_pct=None, strategy_mode=None):
     st = led["settings"]
+    if strategy_mode in STRATEGY_MODES:
+        st["strategy_mode"] = strategy_mode
     if market in ("ALL", "KR", "US"):
         st["market_scope"] = market
     if upper_pct is not None and float(upper_pct) > 0:
@@ -1561,12 +2127,38 @@ def run_engine_once(data_dir, source="actions", overrides=None):
     snap = None
     errors = []
     remain = backoff_remain_sec(led)
+    old_p = snapshot_path(data_dir)
+    old_snap = None
+    if os.path.exists(old_p):
+        try:
+            with open(old_p, encoding="utf-8") as f:
+                old_snap = json.load(f)
+        except Exception:  # noqa: BLE001
+            old_snap = None
+
     if remain > 0:
         # 429 백오프 중 — 외부 시세 호출 생략, 직전 스냅샷을 정직하게 'SNAPSHOT' 으로 표시
         errors.append("backoff %ds" % remain)
     else:
+        gate = RateGate(FETCH_SPACING_S)
+        held_extra = collect_held_extra(led)
+        held_kr = sum(1 for h in held_extra if h["market"] == "KR")
+        held_us = sum(1 for h in held_extra if h["market"] == "US")
+        kr_slots = max(0, DYNAMIC_KR_MAX - held_kr)
+        us_slots = max(0, DYNAMIC_US_MAX - held_us)
+        plan = {"kr": [], "us": [], "kr_slots": kr_slots, "us_slots": us_slots,
+                "sources_status": {"kr": "fallback", "us": "fallback"}, "source_notes": {}}
         try:
-            snap, errors = fetch_market()
+            core_codes = {u[1] for u in UNIVERSE}
+            core_syms = {u[0] for u in UNIVERSE}
+            exclude_codes = core_codes | {h["code"] for h in held_extra}
+            exclude_syms = core_syms | {h["symbol"].upper() for h in held_extra}
+            dyn = select_dynamic_flow(exclude_codes, exclude_syms, kr_slots, us_slots, gate)
+            plan.update(dyn)
+        except Exception as e:  # noqa: BLE001
+            errors.append("dynamic: %s" % str(e)[:120])
+        try:
+            snap, errors = fetch_market(plan=plan, held_extra=held_extra, old_snap=old_snap, gate=gate)
         except Exception as e:  # noqa: BLE001
             snap, errors = {"quotes": []}, [str(e)]
         if snap.get("quotes"):
@@ -1577,22 +2169,20 @@ def run_engine_once(data_dir, source="actions", overrides=None):
 
     if not snap or not snap.get("quotes"):
         # 직전 스냅샷 캐시로 진행 (가짜 수익률 0 — 데이터 신선도를 SNAPSHOT/STALE 로 정직 표기)
-        old_p = snapshot_path(data_dir)
-        if os.path.exists(old_p):
+        if old_snap:
             try:
-                with open(old_p, encoding="utf-8") as f:
-                    old = json.load(f)
+                old = copy.deepcopy(old_snap)
                 old["data_freshness"] = "SNAPSHOT" if remain > 0 or old.get("quotes") else "STALE"
                 old["at"] = iso_now()
-                old["errors"] = errors[:10]
+                old["errors"] = errors[:20]
                 old["note"] = "직전 스냅샷 캐시 사용(429 백오프/오류) · 가격 변동 없음 · 점검용(투자 권유 아님)"
                 snap = old
-            except Exception:
+            except Exception:  # noqa: BLE001
                 snap = {"quotes": [], "indices": {}, "fx_usdkrw": led.get("fx_usdkrw") or 1400.0,
-                        "at": iso_now(), "data_freshness": "STALE", "errors": errors[:10]}
+                        "at": iso_now(), "data_freshness": "STALE", "errors": errors[:20]}
         else:
             snap = {"quotes": [], "indices": {}, "fx_usdkrw": led.get("fx_usdkrw") or 1400.0,
-                    "at": iso_now(), "data_freshness": "STALE", "errors": errors[:10]}
+                    "at": iso_now(), "data_freshness": "STALE", "errors": errors[:20]}
 
     if snap.get("quotes"):
         save_json_atomic(snapshot_path(data_dir), snap)
@@ -1617,6 +2207,7 @@ def main(argv=None):
     ap.add_argument("--order-mode", default=None, choices=["equal", "amount", "pct"])
     ap.add_argument("--order-amount-krw", type=float, default=None, help="1회 매수 금액(원)")
     ap.add_argument("--order-pct", type=float, default=None, help="1회 매수 비중(%)")
+    ap.add_argument("--strategy-mode", default=None, choices=list(STRATEGY_MODES), help="scalp_flow(⚡ 단타 수급 우선) / balanced(균형)")
     ap.add_argument("--apply-capital", type=float, default=None, help="기존 원장에 자본금 변경만 차액 반영하고 종료")
     ap.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
     ap.add_argument("--source", default="actions")
@@ -1684,6 +2275,8 @@ def main(argv=None):
         overrides["order_amount_krw"] = args.order_amount_krw
     if args.order_pct is not None:
         overrides["order_pct"] = args.order_pct
+    if args.strategy_mode:
+        overrides["strategy_mode"] = args.strategy_mode
 
     # target_runs 존중: 목표 도달 시 자동 휴면
     cur_target = int((overrides.get("target_runs") if "target_runs" in overrides else led["settings"].get("target_runs")) or 0)

@@ -28,7 +28,8 @@
    - **현금 부족 감액 차단 (치명 버그 수리)**: 보유 평가액보다 크게 줄이는 감액(예: 보유 562만·현금 438만에서 1,000만 → 100만)은 `applyCapitalChange` 가 `ok:false, reason:'insufficient_cash', minCapital` 로 거부하고 원장을 전혀 건드리지 않습니다(가짜 `+462%` 폭등 0건). UI 는 최소 가능 금액 안내 + 초기화하고 새로 시작할지 2중 확인으로 안내합니다.
    - **🔄 앱 ↔ 홈피 동일 연동 (2026-12-28 #74828)**: 홈피(`donjul-radar-engine/`)와 앱(`donjul-scanner/`)은 같은 origin 이라 **공통 localStorage 키**(`donjul_radar_ledger_v2` · `donjul_radar_settings_v2` · `donjul_radar_runtime_v1`)를 공유하고, 양쪽 모두 `storage` 이벤트 · `focus` · `visibilitychange` 에서 즉시 다시 렌더합니다(새로고침 불필요). 자동 실행은 `runtime.owner_id` 로 탭 1개만 돌리고(중복 실행 0), `reset_at` 이 서버 원장 `updated_at` 보다 최신이면 옛 서버 원장이 초기화 상태를 덮어쓰지 못합니다.
    - **☁️ 폰 ↔ PC 선택형 양방향 동기화 (`radar_sync.js` · 0원)**: Fine-grained Personal Access Token(Only select repositories → `wewinjps/donjul-radar-engine` · Repository → Contents: Read and write 만 · Actions/Secrets/Admin No access)을 **이 기기 브라우저 `localStorage['donjul_radar_sync_token']` 에만** 붙여넣기(비밀번호형 · `[토큰 삭제]` 가능) → GitHub contents API `GET/PUT data/ledger.json` 로 양방향 sync. PUT 커밋 `chore: sync radar ledger [skip ci]` · **reset_at 최신이 이김** → updated_at → total_runs · 409 SHA 충돌 1회 자동 재조회 · 401/403 한글 안내 · 자동 푸시 최소 60초 · 토큰 미설정 시 읽기 전용+JSON 백업/복원. 토큰은 코드·로그·메타·백업에 포함 0건.
-   - **`시장 범위`** 전체(한국+미국) / 🇰🇷 한국장 / 🇺🇸 미국장 · **`상단 목표 %` · `하단 기준 %` · `추적 정리 %` · `후보 수`**
+   - **`시장 범위`** 전체(한국+미국) / 🇰🇷 한국장 / 🇺🇸 미국장 · **`전략 모드`** `⚡ 단타 수급 우선`(기본) / `균형` + **전략 프리셋** `⚡ 단타 설정 (+2.5% / -2% / 추적 1.5%)` · `균형 (+5% / -5% / 추적 3%)` · **`상단 목표 %` · `하단 기준 %` · `추적 정리 %` · `후보 수`**
+   - **동적 수급 표시**: 원형 레이더 아래 `📊 스캔 120종목 (고정 100 + 동적 수급 KR 10 · US 10) · 준실시간(30분 Actions 기준)` 배지 + 오늘 편입된 종목명 칩 + 후보 카드 `🔥 수급TOP` 배지 + 거래량 배수 · `무료 공개 시세 기반 준실시간(Actions 30분 / PC 브라우저 1분~5분 캐시) · 초단위 실체결은 PC 전용 KIS OpenAPI 필요` 정직 표기.
 3. 켜 두면 지정 간격마다 **자동으로 7역할 스캔 → 가상 진입 → 가상 정리** 가 돌고,
    **`🔁 5회 연속 진행 중: 3 / 5회 · 다음까지 3초`** 처럼 모드가 구분된 진행 바 · **카운트다운** · **최근 하트비트 시각** 이 표시됩니다.
 4. **`💡 화면 꺼짐 방지: ON`** 토글을 켜면 `navigator.wakeLock` 으로 PC 화면이 잠들지 않습니다(지원 브라우저: 크롬/엣지).
@@ -41,7 +42,17 @@
   `data/ledger.json` 에 **누적 append** 하고 저장소에 자동 커밋합니다.
 - `data/ledger.json` 의 `settings.target_runs > 0` 이고 `total_runs >= target_runs` 이면 **자동 휴면**(실행 안 함).
 - 수동 실행(Actions → Run workflow): `runs`(1~20회 연속) · `interval_s` · `market` · `upper_pct` · `lower_pct` · `trail_pct` · `candidate_count` · `target_runs` · `interval_minutes` 입력 가능.
-- 공개 시세(Yahoo Finance 공개 chart API · API 키 0원)로 한국 24종목 + 미국 20종목 + 지수 4개를 스캔합니다.
+- **스캔 풀 = 코어 100종목(KR 50 + US 50) + 매 회차 동적 수급 TOP(최대 KR 10 + US 10) = 최대 120종목** + 지수 4개 (공개 시세 · API 키 0원)
+  - 코어 100: 기존 44종목 전부 유지(포지션 연속성) + KR 26(삼성전자우·LG전자·KT&G·SK이노베이션·우리금융지주·삼성물산·삼성화재·HMM·고려아연·크래프톤·엔씨소프트·한화오션·HD현대중공업·현대로템·LIG넥스원·에코프로·KODEX 200·KODEX 코스닥150·한화에어로스페이스·HD한국조선해양·한국항공우주·포스코퓨처엠·삼성중공업·LG이노텍·SK텔레콤·KT) + US 30(INTC·ADBE·CSCO·QCOM·TXN·MU·UBER·PYPL·BRK-B·BAC·WFC·GS·MA·JNJ·ABBV·PG·KO·PEP·WMT·HD·CVX·BA·CAT·GE·SPY·QQQ·IWM·SOXX·GLD·MCD) — 전수 Yahoo chart HTTP 200 실측 검증.
+  - **동적 수급 편입(준실시간 · 0원)**: 매 회차 실행 때마다 무료 공개 순위를 가볍게 1회 조회 → 중복(코어)·우선주·스팩·리츠·ETF/ETN·동전주·저유동성·관리/거래정지 종목을 걸러 코어 밖 **수급 상위 종목만** 자동 편입.
+    - KR: `stock.naver.com` 공개 순위 API — **거래대금(tradingValueDesc) 4 + 거래량(tradingVolumeDesc) 3 + 상승률(changeRateDescUpAll) 3** (KOSPI·KOSDAQ × 3 = 6요청) · 거래대금 50억+ · 1,000원+ · 거래량 10만주+
+    - US: Yahoo Finance 공개 screener — **most_actives(거래량) 6 + day_gainers(상승률) 4** (2요청) · EQUITY · Nasdaq/NYSE · $3+ · 거래량 100만+ · 시총 $1B+
+    - **완벽 폴백**: 동적 소스가 403/429/타임아웃이면 해당 시장 동적 슬롯만 조용히 건너뛰고 **코어 100종목으로 정상 실행** → `dynamic_summary.sources_status` 에 `ok`/`partial`/`fallback` 정직 기록.
+    - **보유 포지션 절대 탈락 0**: 코어 밖 보유 종목은 `source:"held"` 로 끝까지 포함(총합 ≤ 120 보장 · 보유 1종목이면 그 시장 동적 슬롯이 9로 줄어 120 상한 유지).
+    - 실패 종목은 **직전 스냅샷 폴백**(`fallback:true` · 가격 변동 0 · `fallback_symbols` 기록).
+  - 스냅샷 `quotes[]` 각 항목에 `source: core | dynamic_kr | dynamic_us | held` · `dynamic_summary`(base_count·dynamic_kr·dynamic_us·dynamic_symbols·sources_status·updated_at) · `fetch_stats`(요청·재시도·429·5xx·소요초) 기록.
+  - **429 방어**: 전역 간격 제한 `0.28초/요청` + 워커 4 + 429/5xx 지수 백오프 재시도 1~2회(429 시 간격 확대·전 워커 일시정지, 8회 넘으면 재시도 중단 후 스냅샷 폴백). 실측 139요청 · **429 0건** · 약 42초.
+  - **⚡ 단타 수급 우선(`strategy_mode: scalp_flow` · 기본) / 균형(`balanced`)**: scalp_flow 는 후보 정렬 점수에 FLOW(거래량 배수·일변동성·당일 등락률) 비중을 크게 올리고 `dynamic_kr|dynamic_us` 에 **+15 가산**, 과열(당일 +12%·RSI 78·20일선 +25% 이격)은 정렬 상한 25점 → 7역할 RISK 보류는 그대로 유지하면서 비과열 수급주가 TOP 6 로 올라옵니다. 전략 프리셋 `⚡ 단타(+2.5% / -2% / 추적 1.5%)` · `균형(+5% / -5% / 추적 3%)`.
 - 시세를 못 받으면 **정직하게 `STALE` 표기 + 자산 변동 0원**(가짜 수익률 생성 금지).
 - 이 서버 원장은 홈피 하단 **「독립 서버 엔진 원장」** 카드와 돈줄스캐너 앱에서 함께 보입니다.
 
@@ -55,7 +66,7 @@
   python run_local_24h.py --capital-krw 30000000 --order-mode pct --order-pct 10
   python run_local_24h.py --once                             # 지금 1회만
   ```
-- `workflow_dispatch`(Actions 수동 실행) 입력: `runs` · `interval_s` · `market` · `upper_pct` · `lower_pct` · `trail_pct` · `candidate_count` · `target_runs` · `interval_minutes` · `interval_seconds` · `capital_krw` · `order_mode` · `order_amount_krw` · `order_pct`
+- `workflow_dispatch`(Actions 수동 실행) 입력: `runs` · `interval_s` · `market` · `upper_pct` · `lower_pct` · `trail_pct` · `candidate_count` · `target_runs` · `interval_minutes` · `interval_seconds` · `capital_krw` · `order_mode` · `order_amount_krw` · `order_pct` · `strategy_mode`(scalp_flow / balanced)
 - 표준 라이브러리만 사용(`urllib` · `http.server`) — `pip install` 0건.
 
 ---
