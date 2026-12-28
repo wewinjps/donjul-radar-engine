@@ -81,8 +81,8 @@
         <span class="tag">localStorage 영구 저장 · 새로고침·재부팅에도 보존</span>
       </div>
       <div class="form-grid">
-        <label class="f"><span>가동 횟수 <small>0 = 24시간 무한 상시</small></span><input id="inRuns" type="number" min="0" max="9999" step="1" inputmode="numeric" value="0"></label>
-        <label class="f"><span>실행 간격(분)</span><input id="inInterval" type="number" min="1" max="1440" step="1" inputmode="numeric" value="30"></label>
+        <label class="f"><span>가동 횟수 <small>N회 연속 버튼 숫자 · 0=무한</small></span><input id="inRuns" type="number" min="0" max="9999" step="1" inputmode="numeric" value="0"></label>
+        <label class="f"><span>실행 간격(초) <small id="inIntervalHint">5분</small></span><input id="inInterval" type="number" min="2" max="21600" step="1" inputmode="numeric" value="300"></label>
         <label class="f"><span>시장 범위</span>
           <select id="inMarket">
             <option value="ALL">전체 (🇰🇷 한국장 + 🇺🇸 미국장)</option>
@@ -94,16 +94,26 @@
         <label class="f"><span>하단 기준 %</span><input id="inLower" type="number" min="-30" max="-0.5" step="0.5" inputmode="decimal" value="-5"></label>
         <label class="f"><span>추적 정리 %</span><input id="inTrail" type="number" min="0.1" max="20" step="0.5" inputmode="decimal" value="3"></label>
       </div>
+      <div class="presets" id="intervalPresets" role="group" aria-label="실행 간격 빠른 프리셋">
+        <span class="presets-k">빠른 간격</span>
+        <button type="button" class="preset" data-sec="3">즉시(3초)</button>
+        <button type="button" class="preset" data-sec="10">10초</button>
+        <button type="button" class="preset" data-sec="30">30초</button>
+        <button type="button" class="preset" data-sec="60">1분</button>
+        <button type="button" class="preset" data-sec="300">5분</button>
+        <button type="button" class="preset" data-sec="1800">30분</button>
+      </div>
       <div class="btns">
-        <button id="btnStart" class="btn primary" type="button">▶ 24시간 가동 시작</button>
+        <button id="btnStart" class="btn primary" type="button">🟢 24시간 상시 가동</button>
+        <button id="btnBurst" class="btn gold" type="button">🔁 N회 연속 가동</button>
         <button id="btnPause" class="btn ghost" type="button">⏸ 일시정지</button>
-        <button id="btnOnce" class="btn gold" type="button">⚡ 지금 1회 스캔</button>
+        <button id="btnOnce" class="btn ghost" type="button">⚡ 지금 1회 스캔</button>
       </div>
       <div class="progress">
-        <div class="bar"><i id="pbar"></i></div>
+        <div class="bar" id="pbarWrap"><i id="pbar"></i></div>
         <div class="prow">
-          <span id="pCount">누적 0회 / 목표 0회(무한)</span>
-          <span id="pNext">다음 실행까지 –</span>
+          <span id="pCount">⏸ 정지 · 누적 0회</span>
+          <span id="pNext">다음까지 –</span>
         </div>
         <div class="prow dim">
           <span id="pDay">가동 1일차 (30일 성과 추적 중)</span>
@@ -120,7 +130,7 @@
         <button id="btnServer" class="btn ghost sm" type="button">🔄 서버 원장 새로고침</button>
       </div>
       <input type="file" id="fileRestore" accept=".json,application/json" hidden>
-      <div class="note" id="ctrlNote">처음 시작하면 <b>▶ 24시간 가동 시작</b> 한 번만 누르세요 — 지정 간격마다 자동으로 돌고, 이 탭을 닫았다 다시 열어도 누적 횟수·포지션·자산곡선·체결 로그가 그대로 이어집니다.</div>
+      <div class="note" id="ctrlNote">처음 시작하면 <b>🟢 24시간 상시 가동</b> 또는 <b>🔁 N회 연속 가동</b> 한 번만 누르세요 — 지정 간격마다 자동으로 돌고, 이 탭을 닫았다 다시 열어도 누적 횟수·포지션·자산곡선·체결 로그가 그대로 이어집니다. <b>N회 연속</b>은 기본 3초 고속 버스트, <b>24시간 상시</b>는 5분 간격을 권장합니다.</div>
     </section>
   </div>
 

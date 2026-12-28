@@ -40,13 +40,27 @@
 
   var DEFAULT_SETTINGS = {
     target_runs: 0,
-    interval_minutes: 30,
+    interval_seconds: 300,       // 실행 간격(초) — 3초=고속 버스트 · 300초(5분)=24시간 상시 권장
+    interval_minutes: 5,         // 표시용(서버 엔진 schema 호환)
     upper_pct: 5,
     lower_pct: -5,
     trail_pct: 3,
     candidate_count: 6,
     market_scope: 'ALL'
   };
+  /* 간격(초) 정규화: 2 ~ 21600 (6시간). 잘못된 값이면 300 */
+  function clampIntervalSec(v) {
+    var n = num(v); if (n == null) return 300;
+    n = Math.round(n);
+    if (n < 2) n = 2; if (n > 21600) n = 21600;
+    return n;
+  }
+  function syncIntervalMinutes(s) {
+    if (!s) return s;
+    s.interval_seconds = clampIntervalSec(s.interval_seconds != null ? s.interval_seconds : 300);
+    s.interval_minutes = Math.max(1, Math.round(s.interval_seconds / 60));
+    return s;
+  }
 
   var KEYS = {
     LEDGER: 'donjul_radar_ledger_v2',
@@ -308,6 +322,8 @@
     var base = freshLedger(led.settings);
     Object.keys(base).forEach(function (k) { if (led[k] === undefined || led[k] === null) led[k] = base[k]; });
     Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (led.settings[k] == null) led.settings[k] = DEFAULT_SETTINGS[k]; });
+    if (led.settings.interval_seconds == null) led.settings.interval_seconds = 300;
+    syncIntervalMinutes(led.settings);
     led.schema = SCHEMA_LEDGER;
     if (!Array.isArray(led.run_log)) led.run_log = [];
     if (!Array.isArray(led.positions)) led.positions = [];
@@ -665,7 +681,15 @@
     var s = lsGet(KEYS.SETTINGS, null) || {};
     var out = clone(DEFAULT_SETTINGS);
     Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (s[k] != null) out[k] = s[k]; });
-    return out;
+    // 2026-12-28 이전 저장값(간격 '분' 30분 고정)은 초 단위 없음 → 5분(300초) 기본으로 단축
+    if (s.interval_seconds == null) out.interval_seconds = 300;
+    out.target_runs = Math.max(0, Math.min(9999, parseInt(out.target_runs, 10) || 0));
+    out.candidate_count = Math.max(1, Math.min(20, parseInt(out.candidate_count, 10) || 6));
+    out.upper_pct = num(out.upper_pct) > 0 ? num(out.upper_pct) : 5;
+    out.lower_pct = num(out.lower_pct) < 0 ? num(out.lower_pct) : -5;
+    out.trail_pct = num(out.trail_pct) > 0 ? num(out.trail_pct) : 3;
+    if (out.market_scope !== 'KR' && out.market_scope !== 'US') out.market_scope = 'ALL';
+    return syncIntervalMinutes(out);
   }
   function saveSettings(s) { return lsSet(KEYS.SETTINGS, s); }
   function loadRuntime() {
@@ -674,13 +698,16 @@
       auto_running: !!r.auto_running, next_run_at: r.next_run_at || null,
       cycle_started_at: r.cycle_started_at || null, cycle_done: Number(r.cycle_done || 0),
       cycle_target: Number(r.cycle_target || 0), heartbeat_at: r.heartbeat_at || null,
-      wake_lock: !!r.wake_lock, last_trigger: r.last_trigger || null
+      wake_lock: !!r.wake_lock, last_trigger: r.last_trigger || null,
+      mode: r.mode || ((Number(r.cycle_target || 0) > 0) ? 'burst' : 'infinite'),
+      last_completed: r.last_completed || null
     };
   }
   function saveRuntime(r) { return lsSet(KEYS.RUNTIME, r); }
 
   function applySettingsToLedger(led, s) {
     led.settings = led.settings || clone(DEFAULT_SETTINGS);
+    syncIntervalMinutes(s);
     Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (s[k] != null) led.settings[k] = s[k]; });
     led.portfolio = led.portfolio || {};
     led.portfolio.maxPositions = Number(s.candidate_count) || 6;
@@ -709,6 +736,7 @@
     runCycle: runCycle, lsGet: lsGet, lsSet: lsSet, loadLocalLedger: loadLocalLedger,
     saveLocalLedger: saveLocalLedger, loadSettings: loadSettings, saveSettings: saveSettings,
     loadRuntime: loadRuntime, saveRuntime: saveRuntime, applySettingsToLedger: applySettingsToLedger,
-    fetchJsonNoStore: fetchJsonNoStore, fetchServerLedger: fetchServerLedger, fetchSnapshot: fetchSnapshot
+    fetchJsonNoStore: fetchJsonNoStore, fetchServerLedger: fetchServerLedger, fetchSnapshot: fetchSnapshot,
+    clampIntervalSec: clampIntervalSec, syncIntervalMinutes: syncIntervalMinutes
   };
 })(typeof window !== 'undefined' ? window : globalThis);

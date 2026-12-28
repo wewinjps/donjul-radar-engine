@@ -46,8 +46,9 @@ input, select { font: inherit; }
 }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .logo { font-size: 30px; line-height: 1; }
-.brand-tx h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; font-weight: 800; }
-.brand-tx h1 em { font-style: normal; color: var(--amber); font-size: 13px; margin-left: 6px; }
+.brand-tx { min-width: 0; }
+.brand-tx h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; font-weight: 800; word-break: keep-all; }
+.brand-tx h1 em { font-style: normal; color: var(--amber); font-size: 13px; margin-left: 6px; white-space: nowrap; }
 .brand-tx .sub { margin: 2px 0 0; font-size: 11.5px; color: var(--tx3); }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .badge {
@@ -172,6 +173,19 @@ input, select { font: inherit; }
 .prow.dim { color: var(--tx3); font-weight: 600; font-size: 11.5px; }
 #pNext { color: var(--amber); font-variant-numeric: tabular-nums; }
 .toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+/* ── 빠른 간격 프리셋 ── */
+.presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
+.presets-k { font-size: 11px; color: var(--tx3); margin-right: 2px; }
+.preset {
+  border: 1px solid var(--line2); background: var(--bg2); color: var(--tx2);
+  border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.preset:active { transform: scale(.97); }
+.preset.on {
+  border-color: var(--amber); color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--amber) 35%, transparent);
+}
 .note { margin-top: 10px; font-size: 11.5px; color: var(--tx3); line-height: 1.6; }
 .note b { color: var(--tx2); }
 
@@ -255,7 +269,14 @@ table.tbl tr:last-child td { border-bottom: 0; }
 }
 @media (max-width: 640px) {
   .wrap { padding: 10px 10px 30px; gap: 10px; }
-  .top { padding: 10px 12px; }
+  .top { padding: 10px 12px; gap: 8px; }
+  .brand { align-items: flex-start; gap: 9px; width: 100%; }
+  .logo { font-size: 24px; }
+  .brand-tx h1 { font-size: 15px; line-height: 1.35; }
+  .brand-tx h1 em { display: block; margin: 2px 0 0; font-size: 12px; }
+  .brand-tx .sub { font-size: 10.5px; line-height: 1.45; }
+  .badges { width: 100%; gap: 4px; }
+  .badge { font-size: 10px; padding: 3px 7px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi b { font-size: 18px; }
   .node { width: 82px; padding: 4px 2px; }
@@ -263,6 +284,8 @@ table.tbl tr:last-child td { border-bottom: 0; }
   .node .nm b { font-size: 9.5px; }
   .core-v { font-size: 11px; }
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .presets { gap: 5px; }
+  .preset { padding: 4px 9px; font-size: 11px; }
   .runrow { grid-template-columns: 42px 58px 1fr; }
   .runrow .req { grid-column: 1 / -1; }
 }

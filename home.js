@@ -81,22 +81,47 @@
     var tr = parseFloat(($('inTrail') || {}).value);
     var mk = ($('inMarket') || {}).value || 'ALL';
     s.target_runs = (isFinite(runs) && runs >= 0) ? Math.min(9999, runs) : 0;
-    s.interval_minutes = (isFinite(intv) && intv >= 1) ? Math.min(1440, intv) : 30;
+    s.interval_seconds = (isFinite(intv) && intv >= 2) ? Math.min(21600, intv) : 300;
     s.candidate_count = (isFinite(pick) && pick >= 1) ? Math.min(20, pick) : 6;
     s.upper_pct = (isFinite(up) && up > 0) ? Math.min(30, up) : 5;
     s.lower_pct = (isFinite(lo) && lo < 0) ? Math.max(-30, lo) : -5;
     s.trail_pct = (isFinite(tr) && tr > 0) ? Math.min(20, tr) : 3;
     s.market_scope = (mk === 'KR' || mk === 'US') ? mk : 'ALL';
-    return s;
+    return C.syncIntervalMinutes(s);
   }
   function applySettingsToInputs(s) {
     if ($('inRuns')) $('inRuns').value = s.target_runs;
-    if ($('inInterval')) $('inInterval').value = s.interval_minutes;
+    if ($('inInterval')) $('inInterval').value = s.interval_seconds != null ? s.interval_seconds : 300;
     if ($('inMarket')) $('inMarket').value = s.market_scope;
     if ($('inPick')) $('inPick').value = s.candidate_count;
     if ($('inUpper')) $('inUpper').value = s.upper_pct;
     if ($('inLower')) $('inLower').value = s.lower_pct;
     if ($('inTrail')) $('inTrail').value = s.trail_pct;
+    renderPresets();
+  }
+  function fmtInterval(sec) {
+    sec = Math.max(2, Math.round(Number(sec) || 0));
+    if (sec < 60) return sec + '초';
+    var m = Math.floor(sec / 60), r = sec % 60;
+    return r ? (m + '분 ' + r + '초') : (m + '분');
+  }
+  function renderPresets() {
+    var cur = parseInt(($('inInterval') || {}).value, 10);
+    document.querySelectorAll('#intervalPresets [data-sec]').forEach(function (b) {
+      b.classList.toggle('on', Number(b.getAttribute('data-sec')) === cur);
+    });
+    if ($('inIntervalHint')) $('inIntervalHint').textContent = fmtInterval(cur || 300);
+  }
+  function setIntervalSec(sec, why) {
+    if ($('inInterval')) $('inInterval').value = sec;
+    onSettingsChanged();
+    // 진행 중이면 카운트다운 즉시 재계산
+    if (S.runtime && S.runtime.auto_running) {
+      S.runtime.next_run_at = new Date(Date.now() + sec * 1000).toISOString();
+      C.saveRuntime(S.runtime);
+    }
+    renderProgress();
+    if (why) toast(why);
   }
   function onSettingsChanged() {
     var s = settingsFromInputs();
@@ -106,6 +131,7 @@
       C.applySettingsToLedger(S.ledger, s);
       C.saveLocalLedger(S.ledger);
     }
+    renderPresets();
     renderProgress();
     renderControlState();
   }
@@ -125,6 +151,7 @@
       .then(function (snap) {
         if (snap && snap.quotes && snap.quotes.length) {
           S.snapshot = snap;
+          S.snapshotFetchedAt = Date.now();
           C.lsSet(SNAP_CACHE_KEY, snap);
           return snap;
         }
@@ -132,7 +159,7 @@
       })
       .catch(function () {
         var cached = C.lsGet(SNAP_CACHE_KEY, null);
-        if (cached && cached.quotes && cached.quotes.length) { S.snapshot = cached; return cached; }
+        if (cached && cached.quotes && cached.quotes.length) { S.snapshot = cached; S.snapshotFetchedAt = Date.now(); return cached; }
         return null;
       });
   }
@@ -168,23 +195,54 @@
     C.saveLocalLedger(S.ledger);
   }
 
-  /* ── 24시간 자동 순환 ─────────────────────────────────────────────── */
+  /* ── 24시간 상시 / N회 연속 자동 순환 (3트랙) ─────────────────────────── */
+  var SNAP_TTL_MS = 25000;   // 스냅샷 캐시 TTL 25초 — 고속 버스트에서도 외부 시세 폭주 0
   function applyRuntimeDefaults() {
+    if (!S.runtime.mode) S.runtime.mode = (Number(S.runtime.cycle_target || 0) > 0) ? 'burst' : 'infinite';
     if (!S.runtime.next_run_at && S.runtime.auto_running) S.runtime.next_run_at = new Date().toISOString();
     if (S.runtime.auto_running && !S.runtime.cycle_started_at) S.runtime.cycle_started_at = C.isoNow();
   }
-  function startAuto() {
+  function startInfinite() {
     var s = settingsFromInputs();
+    if (s.interval_seconds <= 3) {           // 24시간 상시 기본 간격 권장: 5분
+      if ($('inInterval')) $('inInterval').value = 300;
+      s = settingsFromInputs();
+      toast('🟢 24시간 상시 가동은 5분 간격을 권장 — 5분으로 맞췄어요 (위 빠른 간격에서 변경 가능)', 3400);
+    }
     S.settings = s; C.saveSettings(s);
     S.runtime.auto_running = true;
+    S.runtime.mode = 'infinite';
     S.runtime.cycle_started_at = C.isoNow();
     S.runtime.cycle_done = 0;
-    S.runtime.cycle_target = s.target_runs;
-    S.runtime.next_run_at = new Date().toISOString();   // 즉시 첫 회차
+    S.runtime.cycle_target = 0;
+    S.runtime.next_run_at = new Date().toISOString();
     S.runtime.heartbeat_at = C.isoNow();
     C.saveRuntime(S.runtime);
-    renderProgress(); renderControlState();
-    toast('▶ 24시간 가동 시작 — 첫 회차를 지금 실행합니다 (간격 ' + s.interval_minutes + '분 · ' + (s.target_runs === 0 ? '무한 상시' : s.target_runs + '회') + ')');
+    renderPresets(); renderProgress(); renderControlState();
+    toast('🟢 24시간 상시 가동 시작 — 간격 ' + fmtInterval(s.interval_seconds) + ' · 첫 회차를 지금 실행합니다');
+    if (S.runtime.wake_lock) requestWakeLock();
+    checkAuto(true);
+  }
+  function startBurst() {
+    var n = parseInt(($('inRuns') || {}).value, 10);
+    if (!(n >= 1)) { toast('가동 횟수에 1 이상 숫자를 입력해 주세요 (예: 5 · 10 · 100 · 1000)'); return; }
+    var s = settingsFromInputs();
+    if (s.interval_seconds >= 300) {         // N회 연속은 기본 3초 고속 버스트
+      if ($('inInterval')) $('inInterval').value = 3;
+      s = settingsFromInputs();
+      toast('🔁 ' + n + '회 연속 가동 — 고속 버스트를 위해 간격을 3초로 맞췄어요 (위 빠른 간격에서 변경 가능)', 3400);
+    }
+    S.settings = s; C.saveSettings(s);
+    S.runtime.auto_running = true;
+    S.runtime.mode = 'burst';
+    S.runtime.cycle_started_at = C.isoNow();
+    S.runtime.cycle_done = 0;
+    S.runtime.cycle_target = n;
+    S.runtime.next_run_at = new Date().toISOString();
+    S.runtime.heartbeat_at = C.isoNow();
+    C.saveRuntime(S.runtime);
+    renderPresets(); renderProgress(); renderControlState();
+    toast('🔁 ' + n + '회 연속 가동 시작 — 간격 ' + fmtInterval(s.interval_seconds) + ' · 완료되면 자동 정지합니다');
     if (S.runtime.wake_lock) requestWakeLock();
     checkAuto(true);
   }
@@ -205,13 +263,15 @@
     if (!S.ledger) initLedger();
     S.busy = true;
     renderControlState();
-    var p = (trigger === 'manual' || trigger === 'auto') ? loadSnapshot() : Promise.resolve(S.snapshot);
+    // 스냅샷 TTL: 자동 회차는 25초 캐시 재사용(외부 시세 폭주 0) · 수동 1회는 새로 받기
+    var needFetch = trigger === 'manual' || !S.snapshot || !S.snapshot.quotes || !S.snapshot.quotes.length ||
+      (Date.now() - (S.snapshotFetchedAt || 0) > SNAP_TTL_MS);
+    var p = needFetch ? loadSnapshot() : Promise.resolve(S.snapshot);
     return p.then(function () {
       if (!S.snapshot || !S.snapshot.quotes || !S.snapshot.quotes.length) {
         toast('시세 스냅샷이 아직 없습니다 — 잠시 후 다시 시도해 주세요(서버 엔진 첫 실행 후 생성)');
         return null;
       }
-      // 설정을 원장에 반영
       var s = settingsFromInputs();
       S.settings = s; C.saveSettings(s);
       C.applySettingsToLedger(S.ledger, s);
@@ -221,12 +281,12 @@
       S.runtime.last_trigger = C.isoNow();
       if (trigger === 'auto') {
         S.runtime.cycle_done = (Number(S.runtime.cycle_done) || 0) + 1;
-        S.runtime.cycle_target = s.target_runs;
-        var iv = Math.max(1, Number(s.interval_minutes) || 30) * 60000;
-        if (s.target_runs > 0 && S.runtime.cycle_done >= s.target_runs) {
+        var iv = Math.max(2, Number(s.interval_seconds) || 300) * 1000;
+        if (S.runtime.mode === 'burst' && S.runtime.cycle_target > 0 && S.runtime.cycle_done >= S.runtime.cycle_target) {
           S.runtime.auto_running = false;
           S.runtime.next_run_at = null;
-          toast('✅ 목표 ' + s.target_runs + '회 달성 — 자동 가동 완료 (원장은 그대로 보존)');
+          S.runtime.last_completed = { target: S.runtime.cycle_target, at: C.isoNow() };
+          toast('✅ ' + S.runtime.cycle_target + '회 연속 가동 완료 — 누적 ' + (S.ledger.total_runs || 0) + '회 · 자동 정지 (원장은 그대로 보존)', 3600);
         } else {
           S.runtime.next_run_at = new Date(Date.now() + iv).toISOString();
         }
@@ -495,42 +555,56 @@
   }
 
   /* ── 렌더: 진행 현황 ───────────────────────────────────────────────── */
+  function countdownText(rt) {
+    if (!rt.auto_running || !rt.next_run_at) return '다음까지 –';
+    var remain = Math.max(0, Math.round((Date.parse(rt.next_run_at) - Date.now()) / 1000));
+    if (remain < 60) return '다음까지 ' + remain + '초';
+    return '다음까지 ' + pad2(Math.floor(remain / 60)) + ':' + pad2(remain % 60);
+  }
   function renderProgress() {
     var led = S.ledger || {};
     var s = S.settings || {};
     var rt = S.runtime || {};
     var total = led.total_runs || 0;
-    var target = Number(s.target_runs != null ? s.target_runs : (led.settings || {}).target_runs) || 0;
     var bar = $('pbar');
-    if ($('pCount')) $('pCount').textContent = '누적 ' + total + '회 / 목표 ' + (target > 0 ? target + '회' : '0회(24시간 무한)');
-    if (bar) {
-      var wrap = bar.parentElement;
-      if (target > 0) {
-        wrap.className = 'bar';
-        var done = Math.min(target, Number(rt.cycle_done || 0));
-        bar.style.width = Math.min(100, done / target * 100) + '%';
-        $('pCount').textContent = '이번 가동 ' + done + ' / ' + target + '회 · 누적 ' + total + '회';
-      } else {
-        wrap.className = rt.auto_running ? 'bar inf' : 'bar';
-        bar.style.width = rt.auto_running ? '35%' : '0%';
-      }
+    var wrap = $('pbarWrap') || (bar && bar.parentElement);
+    var txt;
+    if (rt.auto_running && rt.mode === 'burst') {
+      var tgt = Math.max(1, Number(rt.cycle_target) || 0);
+      var done = Math.min(tgt, Number(rt.cycle_done) || 0);
+      txt = '🔁 ' + tgt + '회 연속 진행 중: ' + done + ' / ' + tgt + '회 · 누적 ' + total + '회';
+      if (wrap) wrap.className = 'bar';
+      if (bar) bar.style.width = Math.min(100, done / tgt * 100) + '%';
+    } else if (rt.auto_running) {
+      txt = '🟢 24시간 상시 중 · 누적 ' + total + '회';
+      if (wrap) wrap.className = 'bar inf';
+      if (bar) bar.style.width = '35%';
+    } else {
+      txt = '⏸ 정지 · 누적 ' + total + '회';
+      if (rt.last_completed) txt += ' · ✅ 최근 ' + rt.last_completed.target + '회 연속 완료(' + hhmm(rt.last_completed.at) + ')';
+      if (wrap) wrap.className = 'bar';
+      if (bar) bar.style.width = '0%';
     }
-    if ($('pNext')) {
-      if (rt.auto_running && rt.next_run_at) {
-        var remain = Math.max(0, Math.round((Date.parse(rt.next_run_at) - Date.now()) / 1000));
-        $('pNext').textContent = '다음 실행까지 ' + pad2(Math.floor(remain / 60)) + ':' + pad2(remain % 60);
-      } else $('pNext').textContent = '다음 실행까지 – (정지)';
-    }
+    if ($('pCount')) $('pCount').textContent = txt;
+    if ($('pNext')) $('pNext').textContent = countdownText(rt);
     if ($('pDay')) $('pDay').textContent = '가동 ' + C.dayNumberSinceStart() + '일차 (' + (led.start_date || C.START_DATE) + ' 시작 · 30일 성과 추적 중)';
     if ($('pBeat')) $('pBeat').textContent = '최근 하트비트 ' + (rt.heartbeat_at ? hhmm(rt.heartbeat_at) : '–');
-    if ($('pState')) $('pState').textContent = '가동 상태: ' + (rt.auto_running ? '🟢 24시간 가동 중' : '⏸ 정지') + (rt.last_trigger ? ' · 최근 실행 ' + hhmm(rt.last_trigger) : '');
-    if ($('pSnap')) $('pSnap').textContent = S.snapshot && S.snapshot.at ? ('스냅샷 ' + mmddhhmm(S.snapshot.at) + ' · ' + (S.snapshot.data_freshness || '')) : '스냅샷 –';
+    if ($('pState')) $('pState').textContent = '가동 상태: ' + (rt.auto_running ? (rt.mode === 'burst' ? '🔁 N회 연속' : '🟢 24시간 상시') : '⏸ 정지') + (rt.last_trigger ? ' · 최근 실행 ' + hhmm(rt.last_trigger) : '');
+    if ($('pSnap')) {
+      var age = S.snapshotFetchedAt ? Math.max(0, Math.round((Date.now() - S.snapshotFetchedAt) / 1000)) : null;
+      $('pSnap').textContent = S.snapshot && S.snapshot.at ? ('스냅샷 ' + mmddhhmm(S.snapshot.at) + ' · ' + (S.snapshot.data_freshness || '') + (age != null ? ' · 캐시 ' + age + '초' : '')) : '스냅샷 –';
+    }
     if ($('bBeat')) $('bBeat').textContent = '하트비트 ' + (rt.heartbeat_at ? hhmm(rt.heartbeat_at) : '–');
   }
   function renderControlState() {
     var rt = S.runtime || {};
-    var bStart = $('btnStart'), bPause = $('btnPause'), bOnce = $('btnOnce');
-    if (bStart) bStart.textContent = rt.auto_running ? '🟢 24시간 가동 중' : '▶ 24시간 가동 시작';
+    var bStart = $('btnStart'), bBurst = $('btnBurst'), bPause = $('btnPause'), bOnce = $('btnOnce');
+    if (bStart) bStart.textContent = (rt.auto_running && rt.mode !== 'burst') ? '🟢 24시간 상시 가동 중' : '🟢 24시간 상시 가동';
+    if (bBurst) {
+      var n = parseInt(($('inRuns') || {}).value, 10);
+      if (rt.auto_running && rt.mode === 'burst') bBurst.textContent = '🔁 ' + (rt.cycle_done || 0) + ' / ' + rt.cycle_target + '회 진행 중';
+      else bBurst.textContent = (n >= 1) ? ('🔁 ' + n + '회 연속 가동') : '🔁 N회 연속 가동 (횟수 입력)';
+    }
     if (bPause) bPause.disabled = !rt.auto_running;
     if (bOnce) { bOnce.disabled = S.busy; bOnce.textContent = S.busy ? '⏳ 스캔 중…' : '⚡ 지금 1회 스캔'; }
     if ($('btnWake')) {
@@ -668,7 +742,16 @@
       el.addEventListener('change', onSettingsChanged);
       el.addEventListener('input', function () { clearTimeout(S._sT); S._sT = setTimeout(onSettingsChanged, 250); });
     });
-    if ($('btnStart')) $('btnStart').addEventListener('click', startAuto);
+    if ($('inRuns')) $('inRuns').addEventListener('input', function () { renderControlState(); });
+    if ($('btnStart')) $('btnStart').addEventListener('click', startInfinite);
+    if ($('btnBurst')) $('btnBurst').addEventListener('click', startBurst);
+    document.querySelectorAll('#intervalPresets [data-sec]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var sec = Number(b.getAttribute('data-sec')) || 300;
+        S.runtime && (S.runtime.next_run_at = S.runtime.auto_running ? new Date(Date.now() + sec * 1000).toISOString() : S.runtime.next_run_at);
+        setIntervalSec(sec, '⏱ 간격 ' + fmtInterval(sec) + '로 변경 — 저장 완료' + (S.runtime && S.runtime.auto_running ? ' · 카운트다운 재계산' : ''));
+      });
+    });
     if ($('btnPause')) $('btnPause').addEventListener('click', function () { pauseAuto(false); });
     if ($('btnOnce')) $('btnOnce').addEventListener('click', function () {
       toast('⚡ 1회 스캔 실행 중 — 시세 스냅샷 기준 7역할 판정…');
@@ -697,14 +780,11 @@
     window.addEventListener('beforeunload', function () { C.saveRuntime(S.runtime); C.saveLocalLedger(S.ledger); });
   }
 
-  /* ── 1초 틱: 카운트다운 · 자동 실행 ────────────────────────────────── */
+  /* ── 0.5초 틱: 카운트다운 · 자동 실행(고속 버스트 대응) ────────────── */
   function tick() {
     var now = Date.now();
     if (S.runtime && S.runtime.auto_running) {
-      if ($('pNext')) {
-        var remain = S.runtime.next_run_at ? Math.max(0, Math.round((Date.parse(S.runtime.next_run_at) - now) / 1000)) : 0;
-        $('pNext').textContent = '다음 실행까지 ' + pad2(Math.floor(remain / 60)) + ':' + pad2(remain % 60);
-      }
+      if ($('pNext')) $('pNext').textContent = countdownText(S.runtime);
       if (!S.busy && S.runtime.next_run_at && now >= Date.parse(S.runtime.next_run_at)) runCycleNow('auto');
     }
     if (now - S.lastTick >= 15000) {
@@ -713,6 +793,7 @@
       C.saveRuntime(S.runtime);
       if ($('pBeat')) $('pBeat').textContent = '최근 하트비트 ' + hhmm(S.runtime.heartbeat_at);
       if ($('bBeat')) $('bBeat').textContent = '하트비트 ' + hhmm(S.runtime.heartbeat_at);
+      renderProgress();
       renderHeader();
     }
   }
@@ -732,11 +813,11 @@
     loadSnapshot().then(function () { renderProgress(); renderHeader(); });
     loadServerLedger();
 
-    setInterval(tick, 1000);
+    setInterval(tick, 500);
     // 새로고침·재부팅 후 복구: auto_running 이면 즉시 이어서 (밀린 회차 있으면 바로 1회)
     if (S.runtime.auto_running) {
       if (S.runtime.wake_lock) requestWakeLock();
-      toast('↻ 이전에 켜 두었던 24시간 가동 상태를 복구했습니다 (누적 ' + ((S.ledger && S.ledger.total_runs) || 0) + '회 · 자동 재개)');
+      toast('↻ 이전에 켜 두었던 자동 가동 상태(' + (S.runtime.mode === 'burst' ? ('🔁 ' + (S.runtime.cycle_done || 0) + '/' + S.runtime.cycle_target + '회') : '🟢 24시간 상시') + ')를 복구했습니다 (누적 ' + ((S.ledger && S.ledger.total_runs) || 0) + '회 · 자동 재개)');
       setTimeout(function () { checkAuto(false); }, 600);
     }
   }
