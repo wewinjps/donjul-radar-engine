@@ -299,6 +299,7 @@
       C.saveLocalLedger(S.ledger);
     }
     renderPresets(); renderCapNote();
+    renderKpis(); renderRadar(); renderHeader();
     renderProgress();
     renderControlState();
     try { if (S.syncer) S.syncer.schedule('debounce'); } catch (eS) {}
