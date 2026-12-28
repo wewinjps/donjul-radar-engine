@@ -981,12 +981,15 @@ def backup_ledger(data_dir, reason="manual"):
 # 포트폴리오 계산
 # ═══════════════════════════════════════════════════════════════════════════
 def compute_mdd(equity_curve, capital):
-    peak = float(capital)
+    # 곡선 자체의 고점 기준 낙폭 (시작 자본금 차액 반영 후에도 MDD 왜곡 0)
+    peak = None
     mdd = 0.0
     for e in equity_curve or []:
         v = safe_float(e.get("equityKrw"))
         if v is None:
             continue
+        if peak is None:
+            peak = v
         if v > peak:
             peak = v
         if peak > 0:
