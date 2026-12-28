@@ -346,9 +346,10 @@
     var local = C.loadLocalLedger();
     if (local) {
       S.ledger = local;
-      // 설정은 이 PC 의 최신 입력값 우선
+      // 설정은 이 PC 의 최신 입력값 우선 — 변경이 있을 때만 저장(불필요한 updated_at 갱신·타 탭 storage 소음 방지)
+      var beforeSt = JSON.stringify(S.ledger.settings || {});
       C.applySettingsToLedger(S.ledger, S.settings);
-      C.saveLocalLedger(S.ledger);
+      if (JSON.stringify(S.ledger.settings || {}) !== beforeSt) C.saveLocalLedger(S.ledger);
       return;
     }
     C.fetchServerLedger().then(function (srv) {
@@ -1056,25 +1057,32 @@
     var a = document.activeElement;
     return !!(a && a.tagName === 'INPUT' && a.closest && a.closest('.form-grid'));
   }
+  function rtKey(r) {
+    r = r || {};
+    return [r.auto_running ? 1 : 0, r.mode || '', Number(r.cycle_done) || 0, Number(r.cycle_target) || 0, r.owner_id || ''].join('|');
+  }
   function syncFromStorage() {
     var s = C.loadSettings();
     var led = C.loadLocalLedger();
-    var changed = false;
+    var dataChanged = false, rtChanged = false;
     if (led && ledgerSig(led) !== ledgerSig(S.ledger)) {
       S.ledger = led;
       C.applySettingsToLedger(S.ledger, s);
-      changed = true;
+      dataChanged = true;
     }
     if (JSON.stringify(s) !== JSON.stringify(S.settings)) {
       S.settings = s;
       if (!editingInputs()) applySettingsToInputs(s);
-      changed = true;
+      dataChanged = true;
     }
     var rt = C.loadRuntime();
-    if (JSON.stringify(rt) !== JSON.stringify(S.runtime)) { S.runtime = rt; changed = true; }
-    if (changed) {
+    if (rtKey(rt) !== rtKey(S.runtime)) rtChanged = true;
+    if (JSON.stringify(rt) !== JSON.stringify(S.runtime)) S.runtime = rt;
+    if (dataChanged) {
       renderAll();
       toast('🔄 다른 탭(앱↔홈피) 변경을 즉시 반영했습니다 — 시작 자본 ' + capKo((S.ledger || {}).capital_krw) + ' · 누적 ' + ((S.ledger || {}).total_runs || 0) + '회', 3000);
+    } else if (rtChanged) {
+      renderProgress(); renderControlState();
     } else {
       renderProgress(); renderControlState(); renderCapNote();
     }
