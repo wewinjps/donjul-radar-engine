@@ -46,8 +46,23 @@
     lower_pct: -5,
     trail_pct: 3,
     candidate_count: 6,
-    market_scope: 'ALL'
+    market_scope: 'ALL',
+    capital_krw: 10000000,        // 시작 자본금(원)
+    order_mode: 'equal',          // equal(자동 균등) | amount(1회 매수 금액) | pct(자본 대비 %)
+    order_amount_krw: 1000000,    // 1회 매수 금액(원) — order_mode='amount'
+    order_pct: 10                 // 1회 매수 비중(%) — order_mode='pct'
   };
+  function normMoneySettings(s) {
+    if (!s) return s;
+    var cap = num(s.capital_krw);
+    s.capital_krw = (cap != null && cap > 0) ? Math.min(1000000000000, Math.round(cap)) : 10000000;
+    s.order_mode = (s.order_mode === 'amount' || s.order_mode === 'pct') ? s.order_mode : 'equal';
+    var amt = num(s.order_amount_krw);
+    s.order_amount_krw = (amt != null && amt > 0) ? Math.min(1000000000000, Math.round(amt)) : 1000000;
+    var op = num(s.order_pct);
+    s.order_pct = (op != null && op > 0) ? Math.min(100, Math.round(op * 100) / 100) : 10;
+    return s;
+  }
   /* 간격(초) 정규화: 2 ~ 21600 (6시간). 잘못된 값이면 300 */
   function clampIntervalSec(v) {
     var n = num(v); if (n == null) return 300;
@@ -95,6 +110,7 @@
     return Math.max(1, Math.floor((now - sd) / 86400000) + 1);
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function shortAt(iso) { return String(iso || '').slice(0, 16); }   // 'YYYY-MM-DDTHH:MM' — 용량 절약(배열 항목용)
   function sum(arr) { var s = 0; for (var i = 0; i < arr.length; i++) s += arr[i]; return s; }
   function sma(arr, n) { if (!arr || arr.length < n || n <= 0) return null; return sum(arr.slice(-n)) / n; }
   function stdev(xs) {
@@ -136,6 +152,179 @@
     };
   }
   function symSeed(sym) { var s = 0; for (var i = 0; i < sym.length; i++) s += sym.charCodeAt(i); return s % 997; }
+
+  /* ── 30일×24시간 무중단 용량 안전 상한 (localStorage 5MB 절대 초과 불가) ── */
+  var CAPS = {
+    EQUITY: 500,        // equity_curve 최대 500포인트 (자동 다운샘플링 · 첫/최근 유지)
+    TRADES: 300,        // trades 최근 300건 롤링 (통계는 stats/daily_summary 에 100% 누적 보존)
+    RUN_LOG: 100,       // logs/run_log 최근 100줄 롤링
+    DAILY: 365,         // daily_summary 하루 1행 · 최대 365행 (초과분은 monthly_summary 로 무손실 승격)
+    MONTHLY: 120,       // monthly_summary 월 1행 · 최대 120행(10년 ≈ 15 KB)
+    CAP_HISTORY: 50,    // capital_history 최대 50건
+    WARN_RATIO: 0.7     // 70% 이상이면 경고 배지
+  };
+
+  function defaultStats(led) {
+    var cap = Number((led && led.capital_krw) || CAPITAL_KRW) || CAPITAL_KRW;
+    return {
+      total_runs: Number((led && led.total_runs) || 0),
+      first_started_at: (led && led.created_at) || null,
+      active_days: 0,
+      wins: 0, losses: 0, closed_trades: 0,
+      realized_pnl_krw: 0, total_fees_krw: 0,
+      peak_equity_krw: cap, max_drawdown_pct: 0,
+      archived_trade_count: 0
+    };
+  }
+  function ensureStats(led) {
+    led.stats = led.stats || defaultStats(led);
+    var d = defaultStats(led);
+    Object.keys(d).forEach(function (k) { if (led.stats[k] == null) led.stats[k] = d[k]; });
+    if (!Array.isArray(led.daily_summary)) {
+      // 이전 daily_equity → daily_summary 이관
+      led.daily_summary = (led.daily_equity || []).map(function (e) {
+        var eq = Number(e.equityKrw) || 0;
+        return { date: e.date, runs: Number(e.runs) || 0, trades: 0, wins: 0, losses: 0,
+          open: eq, close: eq, high: eq, low: eq, pnl_krw: 0 };
+      });
+    }
+    if (!Array.isArray(led.monthly_summary)) led.monthly_summary = [];
+    led.stats.active_days = led.daily_summary.length;
+    return led.stats;
+  }
+  function compactEquityCurve(curve, maxPoints) {
+    maxPoints = maxPoints || CAPS.EQUITY;
+    if (!curve || curve.length <= maxPoints) return curve;
+    var out = [], n = curve.length, last = n - 1;
+    for (var i = 0; i < maxPoints; i++) {
+      var idx = Math.round(i * last / (maxPoints - 1));
+      out.push(curve[idx]);
+    }
+    return out;
+  }
+  function promoteDailyToMonthly(led) {
+    var ds = led.daily_summary || [];
+    if (ds.length <= CAPS.DAILY) return ds;
+    led.monthly_summary = led.monthly_summary || [];
+    while (ds.length > CAPS.DAILY) {
+      var firstMonth = String(ds[0].date || '').slice(0, 7);
+      var i = 0;
+      while (i < ds.length && String(ds[i].date || '').slice(0, 7) === firstMonth) i++;
+      if (i === 0) i = 1;
+      var rows = ds.splice(0, i);
+      var agg = {
+        month: firstMonth,
+        open_equity: Math.round(Number(rows[0].open) || 0),
+        close_equity: Math.round(Number(rows[rows.length - 1].close) || 0),
+        high: 0, low: Infinity,
+        runs: 0, trades: 0, wins: 0, losses: 0, realized_pnl_krw: 0
+      };
+      rows.forEach(function (r) {
+        agg.high = Math.max(agg.high, Number(r.high) || 0);
+        agg.low = Math.min(agg.low, Number(r.low != null ? r.low : r.open) || 0);
+        agg.runs += Number(r.runs) || 0; agg.trades += Number(r.trades) || 0;
+        agg.wins += Number(r.wins) || 0; agg.losses += Number(r.losses) || 0;
+        agg.realized_pnl_krw += Number(r.pnl_krw) || 0;
+      });
+      if (!isFinite(agg.low)) agg.low = agg.open_equity;
+      agg.realized_pnl_krw = Math.round(agg.realized_pnl_krw);
+      var ex = null;
+      for (var j = 0; j < led.monthly_summary.length; j++) {
+        if (led.monthly_summary[j].month === firstMonth) { ex = led.monthly_summary[j]; break; }
+      }
+      if (ex) {
+        ex.close_equity = agg.close_equity;
+        ex.high = Math.max(Number(ex.high) || 0, agg.high);
+        ex.low = Math.min(Number(ex.low) || agg.low, agg.low);
+        ex.runs += agg.runs; ex.trades += agg.trades; ex.wins += agg.wins; ex.losses += agg.losses;
+        ex.realized_pnl_krw = Math.round((Number(ex.realized_pnl_krw) || 0) + agg.realized_pnl_krw);
+      } else {
+        led.monthly_summary.push(agg);
+      }
+      if (led.monthly_summary.length > CAPS.MONTHLY) led.monthly_summary = led.monthly_summary.slice(-CAPS.MONTHLY);
+    }
+    led.daily_summary = ds;
+    return ds;
+  }
+
+  /* ── 외부 시세 429 차단 방어 — 지수 백오프(60→120→300→900초) + 장중/장외 TTL ── */
+  var NET_KEY = 'donjul_radar_net_v1';
+  var BACKOFF_STEPS = [60, 120, 300, 900];
+  function loadNetState() {
+    var n = lsGet(NET_KEY, null) || {};
+    return {
+      consecutive_errors: Number(n.consecutive_errors || 0),
+      backoff_until: n.backoff_until || null,
+      backoff_seconds: Number(n.backoff_seconds || 0),
+      last_429_at: n.last_429_at || null,
+      last_ok_at: n.last_ok_at || null,
+      last_error: n.last_error || null
+    };
+  }
+  function saveNetState(n) { return lsSet(NET_KEY, n); }
+  function noteNetFailure(status, msg) {
+    var n = loadNetState();
+    n.consecutive_errors = Number(n.consecutive_errors || 0) + 1;
+    var idx = Math.min(n.consecutive_errors - 1, BACKOFF_STEPS.length - 1);
+    var secs = BACKOFF_STEPS[idx];
+    n.backoff_seconds = secs;
+    n.backoff_until = new Date(Date.now() + secs * 1000).toISOString();
+    if (status === 429) n.last_429_at = isoNow();
+    n.last_error = String(status || '') + (msg ? ' ' + String(msg).slice(0, 80) : '');
+    saveNetState(n);
+    return n;
+  }
+  function noteNetSuccess() {
+    var n = loadNetState();
+    n.consecutive_errors = 0; n.backoff_until = null; n.backoff_seconds = 0;
+    n.last_ok_at = isoNow(); n.last_error = null;
+    saveNetState(n);
+    return n;
+  }
+  function backoffRemainSec() {
+    var n = loadNetState();
+    if (!n.backoff_until) return 0;
+    var t = Date.parse(n.backoff_until);
+    if (!t || Date.now() >= t) return 0;
+    return Math.ceil((t - Date.now()) / 1000);
+  }
+  function marketOpenNow() {
+    var k = nowKst(), day = k.getUTCDay(), m = k.getUTCHours() * 60 + k.getUTCMinutes();
+    if (day < 1 || day > 5) return false;          // 주말
+    if (m >= 540 && m < 930) return true;          // 🇰🇷 한국장 09:00~15:30 KST
+    if (m >= 1350 || m < 300) return true;         // 🇺🇸 미국장 22:30~05:00 KST
+    return false;
+  }
+  function effectiveSnapshotTtlMs() {
+    if (backoffRemainSec() > 0) return Infinity;   // 백오프 중 — 외부 호출 생략(캐시 사용)
+    return marketOpenNow() ? 60000 : 600000;       // 장중 60초 · 장외/주말 10분
+  }
+
+  function compactLedger(led, caps) {
+    caps = caps || CAPS;
+    led.trades = led.trades || [];
+    if (led.trades.length > caps.TRADES) {
+      var drop = led.trades.length - caps.TRADES;
+      led.trades.splice(0, drop);
+      ensureStats(led).archived_trade_count = Number(led.stats.archived_trade_count || 0) + drop;
+    }
+    led.equity_curve = compactEquityCurve(led.equity_curve || [], caps.EQUITY);
+    led.run_log = (led.run_log || []).slice(-caps.RUN_LOG);
+    if (led.daily_summary && led.daily_summary.length > caps.DAILY) { promoteDailyToMonthly(led); }
+    if (led.monthly_summary && led.monthly_summary.length > (caps.MONTHLY || CAPS.MONTHLY)) led.monthly_summary = led.monthly_summary.slice(-(caps.MONTHLY || CAPS.MONTHLY));
+    if (led.capital_history && led.capital_history.length > caps.CAP_HISTORY) led.capital_history = led.capital_history.slice(-caps.CAP_HISTORY);
+    led.stats = ensureStats(led);
+    led.stats.active_days = (led.daily_summary || []).length;
+    led.stats.total_runs = Number(led.total_runs) || 0;
+    return led;
+  }
+  function jsonBytes(obj) {
+    var str;
+    try { str = JSON.stringify(obj); } catch (e) { return 0; }
+    try { if (typeof Blob !== 'undefined') return new Blob([str]).size; } catch (e1) {}
+    try { return unescape(encodeURIComponent(str)).length; } catch (e2) {}
+    return str.length;
+  }
 
   /* ── 지표 ─────────────────────────────────────────────────────────── */
   function indicators(q) {
@@ -298,14 +487,16 @@
   function freshLedger(settings) {
     var st = clone(DEFAULT_SETTINGS);
     if (settings) Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (settings[k] != null) st[k] = settings[k]; });
+    normMoneySettings(st);
+    var cap = Number(st.capital_krw) || CAPITAL_KRW;
     var t = isoNow();
     return {
       schema: SCHEMA_LEDGER, app: 'donjul-radar-engine', engine_version: ENGINE_VERSION,
-      capital_krw: CAPITAL_KRW, start_date: START_DATE, created_at: t, updated_at: t,
-      total_runs: 0, run_log: [], settings: st, cash_krw: CAPITAL_KRW,
-      positions: [], trades: [], equity_curve: [], daily_equity: [],
+      capital_krw: cap, start_date: START_DATE, created_at: t, updated_at: t,
+      total_runs: 0, run_log: [], settings: st, cash_krw: cap,
+      positions: [], trades: [], equity_curve: [], daily_equity: [], daily_summary: [], monthly_summary: [], capital_history: [],
       portfolio: {
-        capitalKrw: CAPITAL_KRW, equityKrw: CAPITAL_KRW, cashKrw: CAPITAL_KRW, investedKrw: 0,
+        capitalKrw: cap, equityKrw: cap, cashKrw: cap, investedKrw: 0,
         exposurePct: 0, netPnlKrw: 0, netPnlPct: 0, winRatePct: null, mddPct: 0, roundCount: 0,
         maxPositions: Number(st.candidate_count) || 6, haltedEntries: false, positionsCount: 0, tradesCount: 0
       },
@@ -324,13 +515,17 @@
     Object.keys(DEFAULT_SETTINGS).forEach(function (k) { if (led.settings[k] == null) led.settings[k] = DEFAULT_SETTINGS[k]; });
     if (led.settings.interval_seconds == null) led.settings.interval_seconds = 300;
     syncIntervalMinutes(led.settings);
+    normMoneySettings(led.settings);
+    if (!Array.isArray(led.capital_history)) led.capital_history = [];
     led.schema = SCHEMA_LEDGER;
     if (!Array.isArray(led.run_log)) led.run_log = [];
     if (!Array.isArray(led.positions)) led.positions = [];
     if (!Array.isArray(led.trades)) led.trades = [];
     if (!Array.isArray(led.equity_curve)) led.equity_curve = [];
     if (!Array.isArray(led.daily_equity)) led.daily_equity = [];
-    return led;
+    ensureStats(led);
+    if (led.daily_equity_summary_only) { try { delete led.daily_equity; } catch (e) {} }
+    return compactLedger(led, CAPS);
   }
 
   function computeMdd(curve, capital) {
@@ -360,24 +555,39 @@
     var capital = Number(led.capital_krw) || CAPITAL_KRW;
     var equity = cash + invested;
     var trades = led.trades || [];
-    var wins = trades.filter(function (t) { return (num(t.netPnlPct) || 0) > 0; }).length;
+    var st = led.stats || {};
+    var closed = Number(st.closed_trades != null ? st.closed_trades : trades.length);
+    var wins = Number(st.wins != null ? st.wins : trades.filter(function (t) { return (num(t.netPnlPct) || 0) > 0; }).length);
+    var losses = Number(st.losses != null ? st.losses : (closed - wins));
+    var grossWin = 0, grossLoss = 0;
+    trades.forEach(function (t) {
+      var v = num(t.netPnlKrw) || 0;
+      if (v > 0) grossWin += v; else if (v < 0) grossLoss += -v;
+    });
     var pf = {
       capitalKrw: Math.round(capital), equityKrw: Math.round(equity), cashKrw: Math.round(cash),
       investedKrw: Math.round(invested), exposurePct: equity > 0 ? Math.round(invested / equity * 1000) / 10 : 0,
       netPnlKrw: Math.round(equity - capital), netPnlPct: capital ? Math.round((equity - capital) / capital * 10000) / 100 : 0,
-      winRatePct: trades.length ? Math.round(wins / trades.length * 1000) / 10 : null,
-      mddPct: computeMdd(led.equity_curve, capital), roundCount: Number(led.total_runs) || 0,
+      winRatePct: closed > 0 ? Math.round(wins / closed * 1000) / 10 : null,
+      mddPct: Math.max(computeMdd(led.equity_curve, capital), Number(st.max_drawdown_pct || 0)),
+      roundCount: Number(led.total_runs) || 0,
       maxPositions: Number(led.settings.candidate_count) || 6, haltedEntries: !!led.halted_entries,
-      positionsCount: positions.length, tradesCount: trades.length
+      positionsCount: positions.length, tradesCount: closed,
+      wins: wins, losses: losses, feesKrw: Math.round(Number(st.total_fees_krw || 0)),
+      realizedPnlKrw: Math.round(Number(st.realized_pnl_krw || 0)), archivedTrades: Number(st.archived_trade_count || 0),
+      profitFactor: grossLoss > 0 ? Math.round(grossWin / grossLoss * 100) / 100 : null
     };
     led.portfolio = pf;
     return pf;
   }
   function startOfDayEquity(led) {
     var today = todayKst();
-    var de = led.daily_equity || [], prev = null;
-    for (var i = 0; i < de.length; i++) if (de[i].date && de[i].date < today) prev = de[i];
-    if (prev && num(prev.equityKrw) != null) return Number(prev.equityKrw);
+    var ds = led.daily_summary || [], prev = null;
+    for (var i = 0; i < ds.length; i++) if (ds[i].date && ds[i].date < today) prev = ds[i];
+    if (prev && num(prev.close) != null) return Number(prev.close);
+    for (var j = ds.length - 1; j >= 0; j--) {
+      if (ds[j].date === today && num(ds[j].open) != null) return Number(ds[j].open);
+    }
     return Number(led.capital_krw) || CAPITAL_KRW;
   }
   function scanScore(q, ind) {
@@ -428,13 +638,13 @@
       var pf0 = refreshPortfolio(led, fx);
       led.last_run_status = 'stale';
       var rec0 = {
-        run: runNo, at: at, source: source || 'pc-browser', status: 'stale', data_freshness: 'STALE',
-        scanCount: 0, candidates: 0, entered: 0, exited: 0, equityKrw: pf0.equityKrw,
-        elapsedMs: Date.now() - t0, note: '공개 시세 스냅샷 없음 — 자산 변동 없음(정직 표시)'
+        run: runNo, at: shortAt(at), source: source || 'pc-browser', status: 'stale', data_freshness: 'STALE',
+        scanCount: 0, candidates: 0, entered: 0, exited: 0, equityKrw: pf0.equityKrw, pnlPct: pf0.netPnlPct
       };
-      led.run_log.push(rec0); led.run_log = led.run_log.slice(-400);
-      led.equity_curve.push({ run: runNo, at: at, equityKrw: pf0.equityKrw, cashKrw: pf0.cashKrw, investedKrw: pf0.investedKrw, pnlPct: pf0.netPnlPct, data_freshness: 'STALE' });
-      led.equity_curve = led.equity_curve.slice(-5000);
+      led.run_log.push(rec0); led.run_log = led.run_log.slice(-CAPS.RUN_LOG);
+      led.equity_curve.push({ run: runNo, at: shortAt(at), equityKrw: pf0.equityKrw, pnlPct: pf0.netPnlPct });
+      led.equity_curve = compactEquityCurve(led.equity_curve, CAPS.EQUITY);
+      var st0 = ensureStats(led); st0.total_runs = runNo; if (!st0.first_started_at) st0.first_started_at = at;
       led.updated_at = at;
       return rec0;
     }
@@ -471,17 +681,26 @@
         var cost = qty * ep * mult;
         var netPct = cost ? net / cost * 100 : 0;
         led.cash_krw = Number(led.cash_krw) + qty * lp * mult - sellFee;
+        var stX = ensureStats(led);
+        stX.closed_trades = Number(stX.closed_trades || 0) + 1;
+        if (netPct > 0) stX.wins = Number(stX.wins || 0) + 1; else if (netPct < 0) stX.losses = Number(stX.losses || 0) + 1;
+        stX.realized_pnl_krw = Math.round(Number(stX.realized_pnl_krw || 0) + net);
+        stX.total_fees_krw = Math.round(Number(stX.total_fees_krw || 0) + sellFee + buyFee);
         var tr = {
           id: 'T' + runNo + '-' + p.code, symbol: p.symbol, code: p.code, name: p.name,
           market: p.market, kind: p.kind, qty: qty, entryPx: r2(ep), exitPx: r2(lp),
           entryPxKrw: r2(p.entryPxKrw), exitPxKrw: Math.round(lp * mult),
-          entryAt: p.entryAt, exitAt: at, entryRound: p.entryRound, exitRound: runNo,
+          entryAt: shortAt(p.entryAt), exitAt: shortAt(at), entryRound: p.entryRound, exitRound: runNo,
           holdRuns: runNo - Number(p.entryRound || runNo),
           netPnlPct: Math.round(netPct * 100) / 100, netPnlKrw: Math.round(net),
-          result: netPct > 0 ? '익' : (netPct < 0 ? '손' : '본전'), reason: exitReason,
-          targetPct: upper, stopPct: lower, trailPct: trail, fxAtExit: Math.round(fx * 100) / 100
+          result: netPct > 0 ? '익' : (netPct < 0 ? '손' : '본전'), reason: exitReason
         };
         led.trades.push(tr); autoClosed.push(tr);
+        if (led.trades.length > CAPS.TRADES) {
+          var dropN = led.trades.length - CAPS.TRADES;
+          led.trades.splice(0, dropN);
+          ensureStats(led).archived_trade_count = Number(led.stats.archived_trade_count || 0) + dropN;
+        }
       } else {
         if (lp == null) { p.lastPx = p.lastPx != null ? p.lastPx : p.entryPx; p.lastPxKrw = p.lastPxKrw != null ? p.lastPxKrw : p.entryPxKrw; }
         still.push(p);
@@ -514,7 +733,7 @@
     picked.forEach(function (it) {
       var q = it.q, ind = it.ind, sscore = it.score;
       var kind = kindOf(q, ind);
-      var tm = timemachine(q.closes || [], ind.price, upper, lower, 10, 10000, 1000 * runNo + symSeed(q.symbol));
+      var tm = timemachine(q.closes || [], ind.price, upper, lower, 10, (global.__DJR_SIM_N__ || 10000), 1000 * runNo + symSeed(q.symbol));
       var rMacro = roleMacro(snapshot, q.market), rChart = roleChart(ind), rFlow = roleFlow(ind), rTm = roleTimemachine(tm, upper, lower);
       var rRisk = roleRisk(pfPre, ind);
       var signal = [rMacro, rChart, rFlow, rTm];
@@ -551,7 +770,15 @@
         var mm = q.market === 'US' ? fx : 1;
         var px = Number(ind.price);
         var cashAvail = Number(led.cash_krw);
-        var alloc = Math.min(cashAvail, (Number(led.capital_krw) / maxPick) * 0.98);
+        var eqNow = Number(pfPre.equityKrw) || Number(led.capital_krw) || CAPITAL_KRW;
+        var alloc;
+        if (settings.order_mode === 'amount' && Number(settings.order_amount_krw) > 0) {
+          alloc = Math.min(cashAvail, Number(settings.order_amount_krw));
+        } else if (settings.order_mode === 'pct' && Number(settings.order_pct) > 0) {
+          alloc = Math.min(cashAvail, eqNow * Number(settings.order_pct) / 100);
+        } else {
+          alloc = Math.min(cashAvail, (eqNow / maxPick) * 0.98);
+        }
         var qty = Math.floor(px * mm > 0 ? alloc / (px * mm) : 0);
         var notional = qty * px * mm, fee = notional * (BUY_FEE_PCT / 100);
         while (qty >= 1 && notional + fee > cashAvail) {
@@ -559,10 +786,13 @@
         }
         if (qty >= 1) {
           led.cash_krw = cashAvail - notional - fee;
+          var stE = ensureStats(led);
+          stE.total_fees_krw = Math.round(Number(stE.total_fees_krw || 0) + fee);
+          if (!stE.first_started_at) stE.first_started_at = at;
           var pos = {
             id: 'P' + runNo + '-' + q.code, symbol: q.symbol, ySymbol: q.symbol, code: q.code,
             name: q.name, market: q.market, kind: kind, qty: qty,
-            entryPx: r2(px), entryPxKrw: Math.round(px * mm), entryAt: at, entryRound: runNo,
+            entryPx: r2(px), entryPxKrw: Math.round(px * mm), entryAt: shortAt(at), entryRound: runNo,
             entryFx: Math.round(fx * 100) / 100, targetPct: upper, stopPct: lower, trailPct: trail,
             targetPx: r2(px * (1 + upper / 100)), stopPx: r2(px * (1 + lower / 100)), peakPx: r2(px),
             lastPx: r2(px), lastPxKrw: Math.round(px * mm), lastAt: at, unrealPct: 0, unrealKrw: 0,
@@ -639,30 +869,83 @@
 
     var elapsedMs = Date.now() - t0;
     var rec = {
-      run: runNo, at: at, source: source || 'pc-browser', status: 'ok', data_freshness: fresh,
+      run: runNo, at: shortAt(at), source: source || 'pc-browser', status: 'ok', data_freshness: fresh,
       scanCount: scopeQuotes.length, candidates: candidates.length,
       entered: opened.length, exited: autoClosed.length,
-      enteredKrw: Math.round(sum(opened.map(function (p) { return Number(p.qty) * Number(p.entryPxKrw); }))),
-      equityKrw: pf.equityKrw, pnlPct: pf.netPnlPct, elapsedMs: elapsedMs,
-      focus: focus ? { symbol: focus.symbol, name: focus.name, verdict: focus.verdict, consensusScore: focus.consensusScore } : null,
-      opened: opened.map(function (p) { return p.code; }),
-      closed: autoClosed.map(function (t) { return t.code + ':' + t.reason; })
+      equityKrw: pf.equityKrw, pnlPct: pf.netPnlPct,
+      focus: focus ? { symbol: focus.symbol, name: focus.name, verdict: focus.verdict } : null
     };
-    led.run_log.push(rec); led.run_log = led.run_log.slice(-400);
-    led.equity_curve.push({ run: runNo, at: at, equityKrw: pf.equityKrw, cashKrw: pf.cashKrw, investedKrw: pf.investedKrw, pnlPct: pf.netPnlPct, data_freshness: fresh });
-    led.equity_curve = led.equity_curve.slice(-5000);
+    led.run_log.push(rec); led.run_log = led.run_log.slice(-CAPS.RUN_LOG);
+    led.equity_curve.push({ run: runNo, at: shortAt(at), equityKrw: pf.equityKrw, pnlPct: pf.netPnlPct });
+    led.equity_curve = compactEquityCurve(led.equity_curve, CAPS.EQUITY);
 
+    // 일별 롤업(daily_summary) 1일 1행 — 최대 365행
     var today = todayKst();
-    var de = led.daily_equity;
-    var todayRuns = led.equity_curve.filter(function (e) { return String(e.at || '').slice(0, 10) === today; }).length;
-    if (de.length && de[de.length - 1].date === today) {
-      de[de.length - 1].equityKrw = pf.equityKrw; de[de.length - 1].pnlPct = pf.netPnlPct; de[de.length - 1].runs = todayRuns;
-    } else {
-      de.push({ date: today, equityKrw: pf.equityKrw, pnlPct: pf.netPnlPct, runs: todayRuns });
+    var st = ensureStats(led);
+    var ds = led.daily_summary || (led.daily_summary = []);
+    var row = (ds.length && ds[ds.length - 1].date === today) ? ds[ds.length - 1] : null;
+    if (!row) {
+      row = { date: today, runs: 0, trades: 0, wins: 0, losses: 0,
+        open: Math.round(sod), close: pf.equityKrw,
+        high: pf.equityKrw, low: pf.equityKrw, pnl_krw: 0 };
+      ds.push(row);
     }
-    led.daily_equity = de.slice(-120);
+    row.runs = Number(row.runs || 0) + 1;
+    row.close = pf.equityKrw;
+    row.high = Math.max(Number(row.high || pf.equityKrw), pf.equityKrw);
+    row.low = Math.min(Number(row.low || pf.equityKrw), pf.equityKrw);
+    row.trades = Number(row.trades || 0) + autoClosed.length;
+    autoClosed.forEach(function (t) {
+      if ((num(t.netPnlPct) || 0) > 0) row.wins = Number(row.wins || 0) + 1;
+      else if ((num(t.netPnlPct) || 0) < 0) row.losses = Number(row.losses || 0) + 1;
+      row.pnl_krw = Math.round(Number(row.pnl_krw || 0) + (Number(t.netPnlKrw) || 0));
+    });
+    promoteDailyToMonthly(led);
+
+    // 누적 통계(영구 카운터) — peak equity · MDD 갱신
+    st.total_runs = runNo;
+    if (!st.first_started_at) st.first_started_at = at;
+    st.peak_equity_krw = Math.max(Number(st.peak_equity_krw || 0), pf.equityKrw);
+    if (st.peak_equity_krw > 0) {
+      var curDd = Math.round((st.peak_equity_krw - pf.equityKrw) / st.peak_equity_krw * 10000) / 100;
+      if (curDd > Number(st.max_drawdown_pct || 0)) st.max_drawdown_pct = curDd;
+    }
+    st.active_days = led.daily_summary.length;
+    led.stats = st;
+    led.daily_equity_summary_only = true;
+    pf.mddPct = Math.max(Number(pf.mddPct || 0), Number(st.max_drawdown_pct || 0));
+    pf.archivedTrades = Number(st.archived_trade_count || 0);
+    pf.feesKrw = Math.round(Number(st.total_fees_krw || 0));
     led.updated_at = at;
     return rec;
+  }
+
+  /* ── 시작 자본금 변경(차액만 안전 가감 · 기존 포지션/체결/자산곡선 보존) ── */
+  function applyCapitalChange(led, newCapital) {
+    led = normalizeLedger(led);
+    var nc = num(newCapital);
+    if (nc == null || nc <= 0) return { ok: false, error: '시작 자본금은 1원 이상으로 입력해 주세요.' };
+    nc = Math.min(1000000000000, Math.round(nc));
+    var old = Number(led.capital_krw) || CAPITAL_KRW;
+    var diff = nc - old;
+    var cash = Number(led.cash_krw) || 0;
+    var applied = diff, partial = false;
+    if (cash + applied < 0) { applied = -cash; partial = true; }
+    led.cash_krw = cash + applied;
+    led.capital_krw = nc;
+    led.settings = led.settings || clone(DEFAULT_SETTINGS);
+    led.settings.capital_krw = nc;
+    led.capital_history = led.capital_history || [];
+    led.capital_history.push({ at: isoNow(), from: old, to: nc, diff: applied, partial: partial });
+    led.capital_history = led.capital_history.slice(-50);
+    // 자본금 차액 반영에 맞춰 고점(peak)도 같은 폭으로 이동 — MDD 왜곡 방지
+    try {
+      var stc = ensureStats(led);
+      stc.peak_equity_krw = Math.max(Number(stc.peak_equity_krw || 0) + applied, Number(led.cash_krw) || 0);
+    } catch (e1) {}
+    refreshPortfolio(led, Number(led.fx_usdkrw) || 1400);
+    led.updated_at = isoNow();
+    return { ok: true, from: old, to: nc, diff: applied, partial: partial };
   }
 
   /* ── 저장소 헬퍼 ──────────────────────────────────────────────────── */
@@ -676,7 +959,27 @@
     var led = lsGet(KEYS.LEDGER, null);
     return led && led.schema ? normalizeLedger(led) : null;
   }
-  function saveLocalLedger(led) { led.updated_at = isoNow(); return lsSet(KEYS.LEDGER, led); }
+  function saveLocalLedger(led) {
+    led.updated_at = isoNow();
+    ensureStats(led);
+    compactLedger(led, CAPS);
+    if (lsSet(KEYS.LEDGER, led)) return true;
+    // QuotaExceededError 방어: 단계적 축소 재시도 — 통계·포지션·설정은 절대 보존
+    var steps = [{ EQUITY: 250, TRADES: 150, RUN_LOG: 40, DAILY: CAPS.DAILY, CAP_HISTORY: 20 },
+                 { EQUITY: 120, TRADES: 80, RUN_LOG: 20, DAILY: 180, CAP_HISTORY: 10 },
+                 { EQUITY: 60, TRADES: 30, RUN_LOG: 10, DAILY: 60, CAP_HISTORY: 5 }];
+    for (var i = 0; i < steps.length; i++) {
+      var shrunk = clone(led);
+      compactLedger(shrunk, steps[i]);
+      if (lsSet(KEYS.LEDGER, shrunk)) {
+        // 성공한 축소본을 원본에 반영
+        led.trades = shrunk.trades; led.equity_curve = shrunk.equity_curve; led.run_log = shrunk.run_log;
+        led.daily_summary = shrunk.daily_summary; led.capital_history = shrunk.capital_history; led.stats = shrunk.stats;
+        return true;
+      }
+    }
+    return false;
+  }
   function loadSettings() {
     var s = lsGet(KEYS.SETTINGS, null) || {};
     var out = clone(DEFAULT_SETTINGS);
@@ -689,6 +992,7 @@
     out.lower_pct = num(out.lower_pct) < 0 ? num(out.lower_pct) : -5;
     out.trail_pct = num(out.trail_pct) > 0 ? num(out.trail_pct) : 3;
     if (out.market_scope !== 'KR' && out.market_scope !== 'US') out.market_scope = 'ALL';
+    normMoneySettings(out);
     return syncIntervalMinutes(out);
   }
   function saveSettings(s) { return lsSet(KEYS.SETTINGS, s); }
@@ -717,13 +1021,20 @@
   /* ── 원격 fetch (독립 서버 원장·시세 스냅샷 · cache no-store) ─────── */
   function fetchJsonNoStore(url) {
     return fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'ts=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+      .then(function (r) {
+        if (!r.ok) { var err = new Error('HTTP ' + r.status); err.status = r.status; throw err; }
+        return r.json();
+      });
   }
   function fetchServerLedger() {
     return fetchJsonNoStore(SERVER_URLS.ledger).catch(function () { return fetchJsonNoStore(SERVER_URLS.rawLedger); });
   }
   function fetchSnapshot() {
-    return fetchJsonNoStore(SERVER_URLS.snapshot).catch(function () { return fetchJsonNoStore(SERVER_URLS.rawSnapshot); });
+    return fetchJsonNoStore(SERVER_URLS.snapshot).catch(function (e1) {
+      return fetchJsonNoStore(SERVER_URLS.rawSnapshot).catch(function (e2) {
+        throw (e2 && e2.status === 429) ? e2 : (e1 || e2);
+      });
+    });
   }
 
   global.DJR_CORE = {
@@ -737,6 +1048,12 @@
     saveLocalLedger: saveLocalLedger, loadSettings: loadSettings, saveSettings: saveSettings,
     loadRuntime: loadRuntime, saveRuntime: saveRuntime, applySettingsToLedger: applySettingsToLedger,
     fetchJsonNoStore: fetchJsonNoStore, fetchServerLedger: fetchServerLedger, fetchSnapshot: fetchSnapshot,
-    clampIntervalSec: clampIntervalSec, syncIntervalMinutes: syncIntervalMinutes
+    clampIntervalSec: clampIntervalSec, syncIntervalMinutes: syncIntervalMinutes,
+    normMoneySettings: normMoneySettings, applyCapitalChange: applyCapitalChange,
+    CAPS: CAPS, ensureStats: ensureStats, compactLedger: compactLedger, compactEquityCurve: compactEquityCurve,
+    jsonBytes: jsonBytes, promoteDailyToMonthly: promoteDailyToMonthly,
+    loadNetState: loadNetState, saveNetState: saveNetState, noteNetFailure: noteNetFailure, noteNetSuccess: noteNetSuccess,
+    backoffRemainSec: backoffRemainSec, marketOpenNow: marketOpenNow, effectiveSnapshotTtlMs: effectiveSnapshotTtlMs,
+    NET_KEY: NET_KEY, BACKOFF_STEPS: BACKOFF_STEPS
   };
 })(typeof window !== 'undefined' ? window : globalThis);

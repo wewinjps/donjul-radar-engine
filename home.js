@@ -87,6 +87,14 @@
     s.lower_pct = (isFinite(lo) && lo < 0) ? Math.max(-30, lo) : -5;
     s.trail_pct = (isFinite(tr) && tr > 0) ? Math.min(20, tr) : 3;
     s.market_scope = (mk === 'KR' || mk === 'US') ? mk : 'ALL';
+    var cap = parseFloat(($('inCapital') || {}).value);
+    var amt = parseFloat(($('inOrderAmount') || {}).value);
+    var op = parseFloat(($('inOrderPct') || {}).value);
+    var om = ($('inOrderMode') || {}).value || 'equal';
+    s.capital_krw = (isFinite(cap) && cap > 0) ? Math.min(1000000000000, Math.round(cap)) : 10000000;
+    s.order_mode = (om === 'amount' || om === 'pct') ? om : 'equal';
+    s.order_amount_krw = (isFinite(amt) && amt > 0) ? Math.min(1000000000000, Math.round(amt)) : 1000000;
+    s.order_pct = (isFinite(op) && op > 0) ? Math.min(100, Math.round(op * 100) / 100) : 10;
     return C.syncIntervalMinutes(s);
   }
   function applySettingsToInputs(s) {
@@ -97,6 +105,10 @@
     if ($('inUpper')) $('inUpper').value = s.upper_pct;
     if ($('inLower')) $('inLower').value = s.lower_pct;
     if ($('inTrail')) $('inTrail').value = s.trail_pct;
+    if ($('inCapital')) $('inCapital').value = s.capital_krw != null ? s.capital_krw : 10000000;
+    if ($('inOrderMode')) $('inOrderMode').value = s.order_mode || 'equal';
+    if ($('inOrderAmount')) $('inOrderAmount').value = s.order_amount_krw != null ? s.order_amount_krw : 1000000;
+    if ($('inOrderPct')) $('inOrderPct').value = s.order_pct != null ? s.order_pct : 10;
     renderPresets();
   }
   function fmtInterval(sec) {
@@ -111,6 +123,37 @@
       b.classList.toggle('on', Number(b.getAttribute('data-sec')) === cur);
     });
     if ($('inIntervalHint')) $('inIntervalHint').textContent = fmtInterval(cur || 300);
+    var capCur = Math.round(Number(($('inCapital') || {}).value) || 0);
+    document.querySelectorAll('#capitalPresets [data-krw]').forEach(function (b) {
+      b.classList.toggle('on', Number(b.getAttribute('data-krw')) === capCur);
+    });
+    renderCapNote();
+  }
+  function renderCapNote() {
+    var el = $('capNote'); if (!el) return;
+    var ledCap = S.ledger ? Math.round(Number(S.ledger.capital_krw) || 0) : null;
+    var inpCap = Math.round(Number(($('inCapital') || {}).value) || 0);
+    if (ledCap == null || ledCap <= 0) { el.textContent = '기본 1,000만'; return; }
+    if (inpCap === ledCap) { el.textContent = '원장 시작 자본 ' + won(ledCap); el.className = ''; }
+    else {
+      var diff = inpCap - ledCap;
+      el.textContent = '반영 대기: ' + won(inpCap) + ' (차액 ' + (diff > 0 ? '+' : '') + won(diff) + ')';
+      el.style.color = 'var(--amber)';
+    }
+  }
+  function applyCapitalNow() {
+    if (!S.ledger) return;
+    var s = settingsFromInputs();
+    var nc = s.capital_krw;
+    var old = Math.round(Number(S.ledger.capital_krw) || 0);
+    if (nc === old) { toast('시작 자본금이 이미 ' + won(old) + '과 같습니다'); return; }
+    var diff = nc - old;
+    if (!window.confirm('시작 자본금을 ' + won(old) + ' → ' + won(nc) + ' 로 반영할까요?\n\n기존 현금에 차액(' + (diff > 0 ? '+' : '') + won(diff) + ')만 안전하게 가감합니다.\n보유 포지션·체결 로그·자산곡선은 그대로 보존됩니다.')) return;
+    var res = C.applyCapitalChange(S.ledger, nc);
+    if (!res.ok) { toast('자본금 반영 실패: ' + res.error); return; }
+    C.saveLocalLedger(S.ledger);
+    renderAll(); renderCapNote();
+    toast('💰 자본금 반영 완료 — ' + won(res.from) + ' → ' + won(res.to) + ' (현금 ' + ((res.diff > 0 ? '+' : '') + won(res.diff)) + (res.partial ? ' · 현금 부족으로 일부만' : '') + ')');
   }
   function setIntervalSec(sec, why) {
     if ($('inInterval')) $('inInterval').value = sec;
@@ -129,9 +172,13 @@
     C.saveSettings(s);
     if (S.ledger) {
       C.applySettingsToLedger(S.ledger, s);
+      // 아직 가동 0회인 새 원장이면 시작 자본금을 바로 반영(보존할 기록이 없음)
+      if (s.capital_krw !== Math.round(Number(S.ledger.capital_krw) || 0) && !(Number(S.ledger.total_runs) > 0)) {
+        C.applyCapitalChange(S.ledger, s.capital_krw);
+      }
       C.saveLocalLedger(S.ledger);
     }
-    renderPresets();
+    renderPresets(); renderCapNote();
     renderProgress();
     renderControlState();
   }
@@ -153,11 +200,13 @@
           S.snapshot = snap;
           S.snapshotFetchedAt = Date.now();
           C.lsSet(SNAP_CACHE_KEY, snap);
+          try { C.noteNetSuccess(); } catch (e1) {}
           return snap;
         }
         throw new Error('빈 스냅샷');
       })
-      .catch(function () {
+      .catch(function (e) {
+        try { C.noteNetFailure(e && e.status, e && e.message); } catch (e0) {}
         var cached = C.lsGet(SNAP_CACHE_KEY, null);
         if (cached && cached.quotes && cached.quotes.length) { S.snapshot = cached; S.snapshotFetchedAt = Date.now(); return cached; }
         return null;
@@ -196,7 +245,7 @@
   }
 
   /* ── 24시간 상시 / N회 연속 자동 순환 (3트랙) ─────────────────────────── */
-  var SNAP_TTL_MS = 25000;   // 스냅샷 캐시 TTL 25초 — 고속 버스트에서도 외부 시세 폭주 0
+  // 스냅샷 캐시 TTL: 장중 60초 · 장외/주말 10분 · 429 백오프 중이면 외부 호출 생략 (C.effectiveSnapshotTtlMs)
   function applyRuntimeDefaults() {
     if (!S.runtime.mode) S.runtime.mode = (Number(S.runtime.cycle_target || 0) > 0) ? 'burst' : 'infinite';
     if (!S.runtime.next_run_at && S.runtime.auto_running) S.runtime.next_run_at = new Date().toISOString();
@@ -263,9 +312,10 @@
     if (!S.ledger) initLedger();
     S.busy = true;
     renderControlState();
-    // 스냅샷 TTL: 자동 회차는 25초 캐시 재사용(외부 시세 폭주 0) · 수동 1회는 새로 받기
-    var needFetch = trigger === 'manual' || !S.snapshot || !S.snapshot.quotes || !S.snapshot.quotes.length ||
-      (Date.now() - (S.snapshotFetchedAt || 0) > SNAP_TTL_MS);
+    // 스냅샷 TTL: 장중 60초 · 장외/주말 10분 · 429 백오프 중이면 외부 호출 생략 · 수동 1회는 새로 받기
+    var ttl = C.effectiveSnapshotTtlMs();
+    var needFetch = !S.snapshot || !S.snapshot.quotes || !S.snapshot.quotes.length ||
+      (ttl !== Infinity && (trigger === 'manual' || (Date.now() - (S.snapshotFetchedAt || 0) > ttl)));
     var p = needFetch ? loadSnapshot() : Promise.resolve(S.snapshot);
     return p.then(function () {
       if (!S.snapshot || !S.snapshot.quotes || !S.snapshot.quotes.length) {
@@ -592,7 +642,9 @@
     if ($('pState')) $('pState').textContent = '가동 상태: ' + (rt.auto_running ? (rt.mode === 'burst' ? '🔁 N회 연속' : '🟢 24시간 상시') : '⏸ 정지') + (rt.last_trigger ? ' · 최근 실행 ' + hhmm(rt.last_trigger) : '');
     if ($('pSnap')) {
       var age = S.snapshotFetchedAt ? Math.max(0, Math.round((Date.now() - S.snapshotFetchedAt) / 1000)) : null;
-      $('pSnap').textContent = S.snapshot && S.snapshot.at ? ('스냅샷 ' + mmddhhmm(S.snapshot.at) + ' · ' + (S.snapshot.data_freshness || '') + (age != null ? ' · 캐시 ' + age + '초' : '')) : '스냅샷 –';
+      var bo = 0; try { bo = C.backoffRemainSec(); } catch (eB) {}
+      var boTx = bo > 0 ? (' · ⏳ 429 백오프 ' + bo + '초 대기') : '';
+      $('pSnap').textContent = (S.snapshot && S.snapshot.at ? ('스냅샷 ' + mmddhhmm(S.snapshot.at) + ' · ' + (S.snapshot.data_freshness || '') + (age != null ? ' · 캐시 ' + age + '초' : '')) : '스냅샷 –') + boTx;
     }
     if ($('bBeat')) $('bBeat').textContent = '하트비트 ' + (rt.heartbeat_at ? hhmm(rt.heartbeat_at) : '–');
   }
@@ -643,9 +695,24 @@
       '이 PC 원장(위 대시보드)과 별개로 누적되며, 서로 영향을 주지 않습니다.</div>';
   }
 
+  function renderCapGauge() {
+    var box = $('capGauge'); if (!box) return;
+    var used = 0;
+    try {
+      used = C.jsonBytes(S.ledger || {}) + C.jsonBytes(S.settings || {}) + C.jsonBytes(S.runtime || {}) +
+        C.jsonBytes(C.lsGet(SNAP_CACHE_KEY, null) || {});
+    } catch (e) { used = 0; }
+    var limit = 5000 * 1024;   // localStorage 5MB
+    var ratio = Math.min(1, used / limit);
+    var pctv = Math.round(ratio * 1000) / 10;
+    if ($('capBar')) $('capBar').style.width = Math.max(1, ratio * 100) + '%';
+    box.classList.toggle('warn', ratio >= C.CAPS.WARN_RATIO);
+    if ($('capTx')) $('capTx').textContent = '용량 안전: ' + (used / 1024).toFixed(1) + ' KB / 5,000 KB (' + pctv.toFixed(1) + '%) · 자동 압축 ON · 365일/525,600회 무제한 · 429 백오프 ON';
+  }
   function renderAll() {
     renderKpis(); renderRadar(); renderChart(); renderPositions(); renderTrades();
     renderCandidates(); renderRunLog(); renderProgress(); renderControlState(); renderHeader();
+    renderPresets(); renderCapNote(); renderCapGauge();
   }
 
   /* ── Wake Lock (화면 꺼짐/절전 방지) ───────────────────────────────── */
@@ -737,7 +804,7 @@
 
   /* ── 이벤트 바인딩 ─────────────────────────────────────────────────── */
   function bind() {
-    ['inRuns', 'inInterval', 'inMarket', 'inPick', 'inUpper', 'inLower', 'inTrail'].forEach(function (id) {
+    ['inRuns', 'inInterval', 'inMarket', 'inPick', 'inUpper', 'inLower', 'inTrail', 'inCapital', 'inOrderMode', 'inOrderAmount', 'inOrderPct'].forEach(function (id) {
       var el = $(id); if (!el) return;
       el.addEventListener('change', onSettingsChanged);
       el.addEventListener('input', function () { clearTimeout(S._sT); S._sT = setTimeout(onSettingsChanged, 250); });
@@ -759,6 +826,17 @@
         if (rec) toast('⚡ #' + rec.run + ' 스캔 완료 — 후보 ' + rec.candidates + ' · 진입 ' + rec.entered + ' · 청산 ' + rec.exited + ' · 가상자산 ' + won(rec.equityKrw) + ' (' + pct(rec.pnlPct, 2) + ')');
       });
     });
+    document.querySelectorAll('#capitalPresets [data-krw]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var krw = Number(b.getAttribute('data-krw')) || 10000000;
+        if ($('inCapital')) $('inCapital').value = krw;
+        onSettingsChanged();
+        var ledCap = S.ledger ? Math.round(Number(S.ledger.capital_krw) || 0) : 0;
+        toast(ledCap === krw ? ('💰 시작 자본금 ' + won(krw) + ' 선택 — 저장 완료')
+          : ('💰 시작 자본금 ' + won(krw) + ' 선택 — [자본금 반영]을 누르면 기존 기록을 보존한 채 차액만 반영됩니다'), 3200);
+      });
+    });
+    if ($('btnApplyCapital')) $('btnApplyCapital').addEventListener('click', applyCapitalNow);
     if ($('btnWake')) $('btnWake').addEventListener('click', toggleWake);
     if ($('btnBackup')) $('btnBackup').addEventListener('click', backupJson);
     if ($('btnCsv')) $('btnCsv').addEventListener('click', exportCsv);
@@ -795,6 +873,7 @@
       if ($('bBeat')) $('bBeat').textContent = '하트비트 ' + hhmm(S.runtime.heartbeat_at);
       renderProgress();
       renderHeader();
+      try { renderCapGauge(); } catch (eC) {}
     }
   }
 

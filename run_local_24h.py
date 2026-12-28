@@ -65,13 +65,22 @@ def kst_now_str():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="🛰️ 돈줄스캐너 PC 로컬 24시간 레이더 실행기 (0원 · 독립)")
-    ap.add_argument("--interval-minutes", type=int, default=None, help="실행 간격(분). 없으면 원장 설정(기본 30분)")
+    ap.add_argument("--interval-minutes", type=int, default=None, help="실행 간격(분). 없으면 원장 설정")
+    ap.add_argument("--interval-seconds", type=int, default=None, help="실행 간격(초) — 3초 고속 버스트 ~ 21600초")
     ap.add_argument("--runs", type=int, default=0, help="가동 횟수 (0 = 24시간 무한 상시)")
     ap.add_argument("--port", type=int, default=8787, help="로컬 홈피 포트 (기본 8787)")
     ap.add_argument("--no-server", action="store_true", help="로컬 웹서버를 띄우지 않음")
     ap.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
     ap.add_argument("--once", action="store_true", help="지금 1회만 실행하고 종료")
     ap.add_argument("--market", default=None, help="ALL / KR / US")
+    ap.add_argument("--upper-pct", type=float, default=None, help="상단 목표 %%")
+    ap.add_argument("--lower-pct", type=float, default=None, help="하단 기준 %% (음수)")
+    ap.add_argument("--trail-pct", type=float, default=None, help="추적 정리 %%")
+    ap.add_argument("--candidate-count", type=int, default=None, help="후보 수 / 최대 가상 포지션")
+    ap.add_argument("--capital-krw", type=float, default=None, help="시작 자본금(원) — 기존 원장이면 차액만 반영")
+    ap.add_argument("--order-mode", default=None, choices=["equal", "amount", "pct"], help="1회 매수 방식")
+    ap.add_argument("--order-amount-krw", type=float, default=None, help="1회 매수 금액(원)")
+    ap.add_argument("--order-pct", type=float, default=None, help="1회 매수 비중(%%)")
     ap.add_argument("--reset", action="store_true", help="원장 초기화(자동 백업 후)")
     args = ap.parse_args(argv)
 
@@ -87,16 +96,45 @@ def main(argv=None):
         if args.once:
             return 0
 
+    overrides = {}
+    if args.market in ("ALL", "KR", "US"):
+        overrides["market"] = args.market
+    if args.upper_pct is not None: overrides["upper_pct"] = args.upper_pct
+    if args.lower_pct is not None: overrides["lower_pct"] = args.lower_pct
+    if args.trail_pct is not None: overrides["trail_pct"] = args.trail_pct
+    if args.candidate_count is not None: overrides["candidate_count"] = args.candidate_count
+    if args.capital_krw is not None: overrides["capital_krw"] = args.capital_krw
+    if args.order_mode is not None: overrides["order_mode"] = args.order_mode
+    if args.order_amount_krw is not None: overrides["order_amount_krw"] = args.order_amount_krw
+    if args.order_pct is not None: overrides["order_pct"] = args.order_pct
+    if args.interval_seconds is not None: overrides["interval_seconds"] = args.interval_seconds
+    if args.interval_minutes is not None: overrides["interval_minutes"] = args.interval_minutes
+    if overrides:
+        _l = rr.load_ledger(DATA_DIR); rr.apply_overrides(_l, **overrides); rr.save_json_atomic(rr.ledger_path(DATA_DIR), _l)
+
     led = rr.load_ledger(DATA_DIR)
-    interval = args.interval_minutes or int(led["settings"].get("interval_minutes") or 30)
-    interval = max(1, int(interval))
+    if args.interval_seconds:
+        interval_sec = max(2, int(args.interval_seconds))
+    elif args.interval_minutes:
+        interval_sec = max(60, int(args.interval_minutes) * 60)
+    else:
+        interval_sec = int(led["settings"].get("interval_seconds") or 300)
+    interval_sec = max(2, interval_sec)
     target = max(0, int(args.runs))
 
     print("═" * 68)
     print("🛰️ 돈줄스캐너 독립 24시간 레이더 — PC 로컬 엔진")
     print("   · 독립 엔진 · 기존 앱·서버 영향 0% · 실돈 0원 · 출금 0건 · API 키 0건")
     print("   · 원장 파일: %s" % rr.ledger_path(DATA_DIR))
-    print("   · 간격: %d분 · 가동 횟수: %s" % (interval, "무한(24시간 상시)" if target == 0 else "%d회" % target))
+    st = led["settings"]
+    print("   · 간격: %s · 가동 횟수: %s" % ((("%d초" % interval_sec) if interval_sec < 60 else ("%d분" % (interval_sec // 60))),
+                                     "무한(24시간 상시)" if target == 0 else "%d회" % target))
+    print("   · 시작 자본금: %s원 · 1회 매수: %s · 상단 +%s%% / 하단 %s%% / 추적 %s%% · 후보 %s" % (
+        format(int(st.get("capital_krw") or 0), ","),
+        ("자동 균등" if st.get("order_mode") == "equal" else
+         ("%s원" % format(int(st.get("order_amount_krw") or 0), ",") if st.get("order_mode") == "amount"
+          else "자본의 %s%%" % st.get("order_pct"))),
+        st.get("upper_pct"), st.get("lower_pct"), st.get("trail_pct"), st.get("candidate_count")))
     print("═" * 68)
 
     url = None
@@ -124,17 +162,15 @@ def main(argv=None):
             t0 = time.time()
             try:
                 rec = None
-                led = rr.load_ledger(DATA_DIR)
-                if args.market in ("ALL", "KR", "US"):
-                    rr.apply_overrides(led, market=args.market)
-                    rr.save_json_atomic(rr.ledger_path(DATA_DIR), led)
                 led, rec, snap = rr.run_engine_once(DATA_DIR, source="local-pc", overrides=None)
                 eq = float((led.get("portfolio") or {}).get("equityKrw") or 0)
                 pnl = float((led.get("portfolio") or {}).get("netPnlPct") or 0)
-                print("[%s] RUN #%d · 신선도 %s · 스캔 %s · 후보 %s · 진입 %s · 청산 %s · 가상자산 %s원 (%+.2f%%) · 총 누적 %d회" % (
+                bo = rr.backoff_remain_sec(led)
+                bo_tx = (" · ⏳ 429 백오프 %ss 대기(캐시 사용)" % bo) if bo > 0 else ""
+                print("[%s] RUN #%d · 신선도 %s · 스캔 %s · 후보 %s · 진입 %s · 청산 %s · 가상자산 %s원 (%+.2f%%) · 총 누적 %d회%s" % (
                     kst_now_str(), rec.get("run", 0), rec.get("data_freshness", "?"),
                     rec.get("scanCount", 0), rec.get("candidates", 0), rec.get("entered", 0),
-                    rec.get("exited", 0), format(int(eq), ","), pnl, int(led.get("total_runs") or 0)))
+                    rec.get("exited", 0), format(int(eq), ","), pnl, int(led.get("total_runs") or 0), bo_tx))
                 if url:
                     print("           ↳ 로컬 홈피가 자동으로 새 원장을 표시합니다: %s" % url)
             except KeyboardInterrupt:
@@ -147,7 +183,14 @@ def main(argv=None):
                 print("✅ 가동 완료 (%d회) — data/ledger.json 에 영구 누적 저장됨. 창을 닫아도 원장은 그대로입니다." % done)
                 break
 
-            nxt = time.time() + interval * 60
+            wait_sec = interval_sec
+            try:
+                bo_sec = rr.backoff_remain_sec(rr.load_ledger(DATA_DIR))
+                if bo_sec > wait_sec:
+                    wait_sec = bo_sec   # 429 백오프 중이면 백오프가 끝날 때까지 대기(외부 호출 생략)
+            except Exception:
+                pass
+            nxt = time.time() + wait_sec
             print("   ⏳ 다음 실행: %s (Ctrl+C 로 중지 · 원장은 그대로 보존)" %
                   time.strftime("%H:%M:%S", time.localtime(nxt)))
             while time.time() < nxt:

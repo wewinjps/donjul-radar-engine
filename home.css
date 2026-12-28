@@ -289,3 +289,12 @@ table.tbl tr:last-child td { border-bottom: 0; }
   .runrow { grid-template-columns: 42px 58px 1fr; }
   .runrow .req { grid-column: 1 / -1; }
 }
+
+/* ── 저장 용량 게이지 (localStorage 5MB 안전) ── */
+.cap-gauge { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg2); }
+.cap-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin-bottom: 6px; }
+.cap-bar i { display: block; height: 100%; width: 1%; border-radius: 99px; background: linear-gradient(90deg, #34d399, #6ee7b7); transition: width .4s; }
+.cap-gauge.warn { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.cap-gauge.warn .cap-bar i { background: linear-gradient(90deg, #f87171, #fbbf24); }
+.cap-tx { font-size: 11px; color: var(--tx2); font-weight: 700; line-height: 1.5; word-break: keep-all; }
+.cap-gauge.warn .cap-tx { color: var(--danger); }

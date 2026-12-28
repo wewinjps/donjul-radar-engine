@@ -114,14 +114,179 @@ SELL_FEE_PCT_US = 0.03      # 미국장 매도 비용 %
 DEFAULT_SETTINGS = {
     "target_runs": 0,          # 0 = 24시간 무한 상시
     "interval_minutes": 30,    # 권장 실행 간격(분)
+    "interval_seconds": 300,   # 실행 간격(초) — 3초 고속 버스트 ~ 21600초
     "upper_pct": 5.0,          # 상단 목표 %
     "lower_pct": -5.0,         # 하단 기준 %
     "trail_pct": 3.0,          # 고점 대비 추적 정리 %
     "candidate_count": 6,      # 후보 수 · 최대 가상 포지션 수
     "market_scope": "ALL",     # ALL / KR / US
+    "capital_krw": 10000000,   # 시작 자본금(원) — 기본 1,000만 원
+    "order_mode": "equal",     # equal(자동 균등) | amount(1회 매수 금액) | pct(자본 대비 %)
+    "order_amount_krw": 1000000,   # 1회 매수 금액(원) — order_mode='amount'
+    "order_pct": 10.0,             # 1회 매수 비중(%) — order_mode='pct'
 }
 
+
+def norm_money_settings(st):
+    """금액 설정 정규화 — capital_krw(시작 자본금) · order_mode · order_amount_krw · order_pct"""
+    try:
+        cap = float(st.get("capital_krw") or 0)
+    except Exception:
+        cap = 0
+    st["capital_krw"] = int(min(1_000_000_000_000, round(cap))) if cap > 0 else 10_000_000
+    if st.get("order_mode") not in ("equal", "amount", "pct"):
+        st["order_mode"] = "equal"
+    try:
+        amt = float(st.get("order_amount_krw") or 0)
+    except Exception:
+        amt = 0
+    st["order_amount_krw"] = int(min(1_000_000_000_000, round(amt))) if amt > 0 else 1_000_000
+    try:
+        op = float(st.get("order_pct") or 0)
+    except Exception:
+        op = 0
+    st["order_pct"] = min(100.0, round(op, 2)) if op > 0 else 10.0
+    return st
+
 LEGAL = "점검용 · 투자 권유 아님 · 가상 모의 기록(실거래 0건 · 계좌 연동 없음)"
+
+# ── 30일×24시간 무중단 용량 안전 상한 (repo ledger.json ≤ 300KB · localStorage 5MB 절대 초과 불가) ──
+CAPS = {
+    "EQUITY": 500,        # equity_curve 최대 500포인트 (자동 다운샘플링 · 첫/최근 유지)
+    "TRADES": 300,        # trades 최근 300건 롤링 (누적 통계는 stats/daily_summary 에 100% 보존)
+    "RUN_LOG": 100,       # run_log 최근 100줄 롤링
+    "DAILY": 365,         # daily_summary 하루 1행 · 최대 365행 (초과분 monthly_summary 로 무손실 승격)
+    "MONTHLY": 120,       # monthly_summary 월 1행 · 최대 120행(10년 ≈ 15KB)
+    "CAP_HISTORY": 50,    # capital_history 최대 50건
+}
+BACKOFF_STEPS = [60, 120, 300, 900]   # 429/연속 오류 시 지수 백오프(초)
+SIM_COUNT_OVERRIDE = None   # 단위 테스트용(용량 시뮬레이션) — 운영은 항상 10,000회
+
+
+def ensure_stats(led):
+    st = led.get("stats")
+    if not isinstance(st, dict):
+        st = {}
+    cap = ledger_capital(led)
+    d = {
+        "total_runs": int(led.get("total_runs") or 0),
+        "first_started_at": led.get("created_at"),
+        "active_days": 0, "wins": 0, "losses": 0, "closed_trades": 0,
+        "realized_pnl_krw": 0, "total_fees_krw": 0,
+        "peak_equity_krw": cap, "max_drawdown_pct": 0.0, "archived_trade_count": 0,
+    }
+    for k, v in d.items():
+        st.setdefault(k, v)
+    if not isinstance(led.get("daily_summary"), list):
+        ds = []
+        for e in led.get("daily_equity") or []:
+            eq = float(e.get("equityKrw") or 0)
+            ds.append({"date": e.get("date"), "runs": int(e.get("runs") or 0), "trades": 0, "wins": 0, "losses": 0,
+                       "open": eq, "close": eq, "high": eq, "low": eq, "pnl_krw": 0})
+        led["daily_summary"] = ds
+    if not isinstance(led.get("monthly_summary"), list):
+        led["monthly_summary"] = []
+    st["active_days"] = len(led.get("daily_summary") or [])
+    led["stats"] = st
+    return st
+
+
+def compact_equity_curve(curve, max_points=None):
+    max_points = int(max_points or CAPS["EQUITY"])
+    if not curve or len(curve) <= max_points:
+        return curve
+    n = len(curve)
+    last = n - 1
+    out = []
+    for i in range(max_points):
+        idx = int(round(i * last / (max_points - 1)))
+        out.append(curve[idx])
+    return out
+
+
+def promote_daily_to_monthly(led):
+    """daily_summary 가 365행을 넘으면 가장 오래된 '달'을 monthly_summary(월 1행)로 무손실 승격."""
+    ds = led.get("daily_summary") or []
+    if len(ds) <= CAPS["DAILY"]:
+        return ds
+    ms = led.get("monthly_summary")
+    if not isinstance(ms, list):
+        ms = []
+        led["monthly_summary"] = ms
+    while len(ds) > CAPS["DAILY"]:
+        first_month = str(ds[0].get("date") or "")[:7]
+        i = 0
+        while i < len(ds) and str(ds[i].get("date") or "")[:7] == first_month:
+            i += 1
+        if i == 0:
+            i = 1
+        rows = ds[:i]
+        del ds[:i]
+        agg = {
+            "month": first_month,
+            "open_equity": int(round(safe_float(rows[0].get("open"), 0.0) or 0.0)),
+            "close_equity": int(round(safe_float(rows[-1].get("close"), 0.0) or 0.0)),
+            "high": 0, "low": float("inf"),
+            "runs": 0, "trades": 0, "wins": 0, "losses": 0, "realized_pnl_krw": 0,
+        }
+        for r in rows:
+            agg["high"] = max(agg["high"], safe_float(r.get("high"), 0.0) or 0.0)
+            agg["low"] = min(agg["low"], safe_float(r.get("low", r.get("open")), 0.0) or 0.0)
+            agg["runs"] += int(r.get("runs") or 0)
+            agg["trades"] += int(r.get("trades") or 0)
+            agg["wins"] += int(r.get("wins") or 0)
+            agg["losses"] += int(r.get("losses") or 0)
+            agg["realized_pnl_krw"] += int(round(safe_float(r.get("pnl_krw"), 0.0) or 0.0))
+        if not math.isfinite(agg["low"]):
+            agg["low"] = agg["open_equity"]
+        agg["low"] = int(round(agg["low"]))
+        agg["high"] = int(round(agg["high"]))
+        ex = None
+        for m in ms:
+            if m.get("month") == first_month:
+                ex = m
+                break
+        if ex:
+            ex["close_equity"] = agg["close_equity"]
+            ex["high"] = max(float(ex.get("high") or 0), agg["high"])
+            ex["low"] = min(float(ex.get("low") or agg["low"]), agg["low"])
+            ex["runs"] = int(ex.get("runs") or 0) + agg["runs"]
+            ex["trades"] = int(ex.get("trades") or 0) + agg["trades"]
+            ex["wins"] = int(ex.get("wins") or 0) + agg["wins"]
+            ex["losses"] = int(ex.get("losses") or 0) + agg["losses"]
+            ex["realized_pnl_krw"] = int(ex.get("realized_pnl_krw") or 0) + agg["realized_pnl_krw"]
+        else:
+            ms.append(agg)
+        if len(ms) > CAPS["MONTHLY"]:
+            led["monthly_summary"] = ms[-CAPS["MONTHLY"]:]
+            ms = led["monthly_summary"]
+    led["daily_summary"] = ds
+    return ds
+
+
+def compact_ledger(led, caps=None):
+    caps = caps or CAPS
+    trades = led.get("trades") or []
+    if len(trades) > caps["TRADES"]:
+        drop = len(trades) - caps["TRADES"]
+        led["trades"] = trades[drop:]
+        st = ensure_stats(led)
+        st["archived_trade_count"] = int(st.get("archived_trade_count") or 0) + drop
+    led["equity_curve"] = compact_equity_curve(led.get("equity_curve") or [], caps["EQUITY"])
+    led["run_log"] = (led.get("run_log") or [])[-caps["RUN_LOG"]:]
+    ds = led.get("daily_summary") or []
+    if len(ds) > caps["DAILY"]:
+        promote_daily_to_monthly(led)
+    ms = led.get("monthly_summary") or []
+    if len(ms) > caps.get("MONTHLY", CAPS["MONTHLY"]):
+        led["monthly_summary"] = ms[-caps.get("MONTHLY", CAPS["MONTHLY"]):]
+    ch = led.get("capital_history") or []
+    if len(ch) > caps["CAP_HISTORY"]:
+        led["capital_history"] = ch[-caps["CAP_HISTORY"]:]
+    st = ensure_stats(led)
+    st["total_runs"] = int(led.get("total_runs") or 0)
+    st["active_days"] = len(led.get("daily_summary") or [])
+    return led
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -133,6 +298,22 @@ def now_kst() -> dt.datetime:
 
 def iso_now() -> str:
     return now_kst().replace(microsecond=0).isoformat()
+
+
+def short_at(iso) -> str:
+    """'YYYY-MM-DDTHH:MM' — 배열 항목용 짧은 시각(용량 절약)"""
+    return str(iso or "")[:16]
+
+
+def nshort(v):
+    """정수면 int, 아니면 소수 2자리 — JSON 용량 절약('123.0' → '123')"""
+    try:
+        f = float(v)
+    except Exception:
+        return v
+    if abs(f - round(f)) < 1e-9:
+        return int(round(f))
+    return round(f, 2)
 
 
 def cap(a: float, lo: float, hi: float) -> float:
@@ -159,8 +340,16 @@ def safe_float(v, default=None):
         return default
 
 
+class NetError(RuntimeError):
+    """HTTP 실패 — status(특히 429) 를 보존해 지수 백오프 판단에 쓴다."""
+    def __init__(self, msg, status=None):
+        super().__init__(msg)
+        self.status = status
+
+
 def http_get_json(url: str, timeout: int = 20, retries: int = 2):
     last = None
+    last_status = None
     for attempt in range(retries + 1):
         try:
             req = urllib.request.Request(url, headers={
@@ -173,9 +362,52 @@ def http_get_json(url: str, timeout: int = 20, retries: int = 2):
             return json.loads(raw)
         except Exception as e:  # noqa: BLE001
             last = e
+            code = getattr(e, "code", None)
+            if code is not None:
+                last_status = int(code)
+            if last_status == 429:
+                break            # 429 는 재시도해도 더 막힘 — 바로 백오프로
             if attempt < retries:
                 time.sleep(1.2 * (attempt + 1))
-    raise RuntimeError("HTTP 실패: %s (%s)" % (url, last))
+    raise NetError("HTTP 실패: %s (%s)" % (url, last), status=last_status)
+
+
+def note_net_failure(led, status=None, msg=None):
+    ns = led.setdefault("net_state", {})
+    ns["consecutive_errors"] = int(ns.get("consecutive_errors") or 0) + 1
+    idx = min(ns["consecutive_errors"] - 1, len(BACKOFF_STEPS) - 1)
+    secs = BACKOFF_STEPS[idx]
+    ns["backoff_seconds"] = secs
+    ns["backoff_until"] = (now_kst() + dt.timedelta(seconds=secs)).replace(microsecond=0).isoformat()
+    if status == 429:
+        ns["last_429_at"] = iso_now()
+    ns["last_error"] = "%s %s" % (status or "", (msg or "")[:120])
+    return ns
+
+
+def note_net_success(led):
+    ns = led.setdefault("net_state", {})
+    ns["consecutive_errors"] = 0
+    ns["backoff_until"] = None
+    ns["backoff_seconds"] = 0
+    ns["last_ok_at"] = iso_now()
+    ns["last_error"] = None
+    return ns
+
+
+def backoff_remain_sec(led):
+    ns = led.get("net_state") or {}
+    bu = ns.get("backoff_until")
+    if not bu:
+        return 0
+    try:
+        t = dt.datetime.fromisoformat(str(bu))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=KST)
+        remain = (t - now_kst()).total_seconds()
+        return int(remain) if remain > 0 else 0
+    except Exception:
+        return 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -605,26 +837,38 @@ def fresh_ledger(settings=None):
     st = dict(DEFAULT_SETTINGS)
     if settings:
         st.update({k: settings[k] for k in DEFAULT_SETTINGS if k in settings})
+    norm_money_settings(st)
+    cap = float(st["capital_krw"])
     t = iso_now()
     return {
         "schema": SCHEMA_LEDGER,
         "app": "donjul-radar-engine",
         "engine_version": ENGINE_VERSION,
-        "capital_krw": CAPITAL_KRW,
+        "capital_krw": cap,
         "start_date": START_DATE,
         "created_at": t,
         "updated_at": t,
         "total_runs": 0,
         "run_log": [],
         "settings": st,
-        "cash_krw": float(CAPITAL_KRW),
+        "cash_krw": cap,
         "positions": [],
         "trades": [],
         "equity_curve": [],
+        "daily_summary": [],
+        "monthly_summary": [],
         "daily_equity": [],
+        "net_state": {"consecutive_errors": 0, "backoff_until": None, "backoff_seconds": 0,
+                      "last_429_at": None, "last_ok_at": None, "last_error": None},
+        "stats": {
+            "total_runs": 0, "first_started_at": t, "active_days": 0,
+            "wins": 0, "losses": 0, "closed_trades": 0, "realized_pnl_krw": 0, "total_fees_krw": 0,
+            "peak_equity_krw": cap, "max_drawdown_pct": 0.0, "archived_trade_count": 0,
+        },
+        "capital_history": [],
         "portfolio": {
-            "capitalKrw": float(CAPITAL_KRW), "equityKrw": float(CAPITAL_KRW),
-            "cashKrw": float(CAPITAL_KRW), "investedKrw": 0.0,
+            "capitalKrw": cap, "equityKrw": cap,
+            "cashKrw": cap, "investedKrw": 0.0,
             "exposurePct": 0.0, "netPnlKrw": 0.0, "netPnlPct": 0.0,
             "winRatePct": None, "mddPct": 0.0, "roundCount": 0,
             "maxPositions": int(st["candidate_count"]), "haltedEntries": False,
@@ -643,6 +887,43 @@ def fresh_ledger(settings=None):
         "legal": LEGAL,
         "reset_history": [],
     }
+
+
+def ledger_capital(led):
+    try:
+        v = float(led.get("capital_krw") or 0)
+    except Exception:
+        v = 0.0
+    return v if v > 0 else float(CAPITAL_KRW)
+
+
+def apply_capital_change(led, new_capital):
+    """시작 자본금 변경 — 기존 현금에 차액만 안전 가감 (포지션·체결·자산곡선 보존)"""
+    nc = safe_float(new_capital)
+    if nc is None or nc <= 0:
+        return {"ok": False, "error": "시작 자본금은 1원 이상으로 입력해 주세요."}
+    nc = float(min(1_000_000_000_000, round(nc)))
+    old = ledger_capital(led)
+    diff = nc - old
+    cash = float(led.get("cash_krw") or 0.0)
+    applied = diff
+    partial = False
+    if cash + applied < 0:
+        applied = -cash
+        partial = True
+    led["cash_krw"] = cash + applied
+    led["capital_krw"] = nc
+    led.setdefault("settings", {})["capital_krw"] = int(nc)
+    led.setdefault("capital_history", []).append(
+        {"at": iso_now(), "from": old, "to": nc, "diff": applied, "partial": partial})
+    led["capital_history"] = led["capital_history"][-50:]
+    try:
+        stc = ensure_stats(led)
+        stc["peak_equity_krw"] = max(float(stc.get("peak_equity_krw") or 0.0) + applied, float(led.get("cash_krw") or 0.0))
+    except Exception:
+        pass
+    refresh_portfolio(led, float(led.get("fx_usdkrw") or 1400))
+    return {"ok": True, "from": old, "to": nc, "diff": applied, "partial": partial}
 
 
 def ledger_path(data_dir):
@@ -664,14 +945,22 @@ def load_ledger(data_dir):
         led.setdefault(k, v)
     for k in DEFAULT_SETTINGS:
         led["settings"].setdefault(k, DEFAULT_SETTINGS[k])
+    norm_money_settings(led["settings"])
+    if not isinstance(led.get("capital_history"), list):
+        led["capital_history"] = []
+    if not isinstance(led.get("daily_summary"), list):
+        led["daily_summary"] = []
+    ensure_stats(led)
+    compact_ledger(led)
     return led
 
 
 def save_json_atomic(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
+    # compact JSON (공백 0) — ledger.json 용량 상한(≤300KB) 유지에 유리
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, path)
 
 
@@ -726,9 +1015,14 @@ def refresh_portfolio(led, fx):
     capital = float(led.get("capital_krw") or CAPITAL_KRW)
     equity = cash + invested_krw
     trades = led.get("trades") or []
-    wins = sum(1 for t in trades if safe_float(t.get("netPnlPct"), 0.0) and safe_float(t.get("netPnlPct"), 0.0) > 0)
-    win_rate = round(wins / len(trades) * 100.0, 1) if trades else None
-    mdd = compute_mdd(led.get("equity_curve"), capital)
+    st = led.get("stats") if isinstance(led.get("stats"), dict) else {}
+    closed = int(st.get("closed_trades") if st.get("closed_trades") is not None else len(trades))
+    wins = int(st.get("wins") if st.get("wins") is not None else sum(1 for t in trades if (safe_float(t.get("netPnlPct"), 0.0) or 0) > 0))
+    losses = int(st.get("losses") if st.get("losses") is not None else (closed - wins))
+    win_rate = round(wins / closed * 100.0, 1) if closed else None
+    mdd = max(compute_mdd(led.get("equity_curve"), capital), float(st.get("max_drawdown_pct") or 0.0))
+    gross_win = sum((safe_float(t.get("netPnlKrw"), 0.0) or 0) for t in trades if (safe_float(t.get("netPnlKrw"), 0.0) or 0) > 0)
+    gross_loss = sum(-(safe_float(t.get("netPnlKrw"), 0.0) or 0) for t in trades if (safe_float(t.get("netPnlKrw"), 0.0) or 0) < 0)
     pf = {
         "capitalKrw": round(capital, 0),
         "equityKrw": round(equity, 0),
@@ -738,27 +1032,35 @@ def refresh_portfolio(led, fx):
         "netPnlKrw": round(equity - capital, 0),
         "netPnlPct": round((equity - capital) / capital * 100.0, 2) if capital else 0.0,
         "winRatePct": win_rate,
-        "mddPct": mdd,
+        "mddPct": round(mdd, 2),
         "roundCount": int(led.get("total_runs") or 0),
         "maxPositions": int(led["settings"].get("candidate_count") or 6),
         "haltedEntries": bool(led.get("halted_entries") or False),
         "positionsCount": len(positions),
-        "tradesCount": len(trades),
+        "tradesCount": closed,
+        "wins": wins, "losses": losses,
+        "feesKrw": round(float(st.get("total_fees_krw") or 0.0)),
+        "realizedPnlKrw": round(float(st.get("realized_pnl_krw") or 0.0)),
+        "archivedTrades": int(st.get("archived_trade_count") or 0),
+        "profitFactor": round(gross_win / gross_loss, 2) if gross_loss > 0 else None,
     }
     led["portfolio"] = pf
     return pf
 
 
 def start_of_day_equity(led):
-    """오늘 시작 시점 가상 자산 — daily_equity 의 직전 날짜 마지막 값(없으면 capital)"""
+    """오늘 시작 시점 가상 자산 — daily_summary 의 직전 날짜 마지막 값(없으면 capital)"""
     today = now_kst().strftime("%Y-%m-%d")
-    de = led.get("daily_equity") or []
+    ds = led.get("daily_summary") or []
     prev = None
-    for d in de:
+    for d in ds:
         if d.get("date") and d["date"] < today:
             prev = d
-    if prev and safe_float(prev.get("equityKrw")):
-        return float(prev["equityKrw"])
+    if prev and safe_float(prev.get("close")):
+        return float(prev["close"])
+    for d in reversed(ds):
+        if d.get("date") == today and safe_float(d.get("open")):
+            return float(d["open"])
     return float(led.get("capital_krw") or CAPITAL_KRW)
 
 
@@ -823,20 +1125,20 @@ def run_cycle(led, snapshot, source="actions"):
         pf = refresh_portfolio(led, fx)
         led["last_run_status"] = "stale"
         rec = {
-            "run": run_no, "at": at, "source": source, "status": "stale",
+            "run": run_no, "at": short_at(at), "source": source, "status": "stale",
             "data_freshness": "STALE", "scanCount": 0, "candidates": 0,
-            "entered": 0, "exited": 0, "equityKrw": pf["equityKrw"],
-            "elapsedMs": int((time.time() - t0) * 1000),
-            "note": "공개 시세 응답 없음 — 자산 변동 없음(정직 표시)",
+            "entered": 0, "exited": 0, "equityKrw": int(round(pf["equityKrw"])), "pnlPct": nshort(pf["netPnlPct"]),
         }
         led["run_log"].append(rec)
-        led["run_log"] = led["run_log"][-400:]
+        led["run_log"] = led["run_log"][-CAPS["RUN_LOG"]:]
         led["equity_curve"].append({
-            "run": run_no, "at": at, "equityKrw": pf["equityKrw"], "cashKrw": pf["cashKrw"],
-            "investedKrw": pf["investedKrw"], "pnlPct": pf["netPnlPct"],
-            "data_freshness": "STALE",
+            "run": run_no, "at": short_at(at), "equityKrw": int(round(pf["equityKrw"])), "pnlPct": nshort(pf["netPnlPct"]),
         })
-        led["equity_curve"] = led["equity_curve"][-5000:]
+        led["equity_curve"] = compact_equity_curve(led["equity_curve"], CAPS["EQUITY"])
+        st0 = ensure_stats(led)
+        st0["total_runs"] = run_no
+        if not st0.get("first_started_at"):
+            st0["first_started_at"] = at
         led["updated_at"] = at
         return rec
 
@@ -876,23 +1178,33 @@ def run_cycle(led, snapshot, source="actions"):
             cost_krw = qty * ep * market_mult
             net_pct = (net_krw / cost_krw * 100.0) if cost_krw else 0.0
             led["cash_krw"] = float(led["cash_krw"]) + qty * lp * market_mult - sell_fee
+            stx = ensure_stats(led)
+            stx["closed_trades"] = int(stx.get("closed_trades") or 0) + 1
+            if net_pct > 0:
+                stx["wins"] = int(stx.get("wins") or 0) + 1
+            elif net_pct < 0:
+                stx["losses"] = int(stx.get("losses") or 0) + 1
+            stx["realized_pnl_krw"] = int(round(float(stx.get("realized_pnl_krw") or 0) + net_krw))
+            stx["total_fees_krw"] = int(round(float(stx.get("total_fees_krw") or 0) + sell_fee + buy_fee))
             tr = {
                 "id": "T%d-%s" % (run_no, p.get("code")),
                 "symbol": p.get("symbol"), "code": p.get("code"), "name": p.get("name"),
                 "market": p.get("market"), "kind": p.get("kind"), "qty": qty,
-                "entryPx": r2(ep), "exitPx": r2(lp),
-                "entryPxKrw": r2(p.get("entryPxKrw")), "exitPxKrw": round(lp * market_mult, 0),
-                "entryAt": p.get("entryAt"), "exitAt": at,
+                "entryPx": nshort(ep), "exitPx": nshort(lp),
+                "entryPxKrw": nshort(p.get("entryPxKrw")), "exitPxKrw": int(round(lp * market_mult)),
+                "entryAt": short_at(p.get("entryAt")), "exitAt": short_at(at),
                 "entryRound": p.get("entryRound"), "exitRound": run_no,
                 "holdRuns": run_no - int(p.get("entryRound") or run_no),
-                "netPnlPct": round(net_pct, 2), "netPnlKrw": round(net_krw, 0),
+                "netPnlPct": nshort(round(net_pct, 2)), "netPnlKrw": int(round(net_krw)),
                 "result": "익" if net_pct > 0 else ("손" if net_pct < 0 else "본전"),
                 "reason": exit_reason,
-                "targetPct": upper, "stopPct": lower, "trailPct": trail,
-                "fxAtExit": round(fx, 2),
             }
             led["trades"].append(tr)
             auto_closed.append(tr)
+            if len(led["trades"]) > CAPS["TRADES"]:
+                drop_n = len(led["trades"]) - CAPS["TRADES"]
+                led["trades"] = led["trades"][drop_n:]
+                ensure_stats(led)["archived_trade_count"] = int(led["stats"].get("archived_trade_count") or 0) + drop_n
         else:
             if lp is None:
                 p["lastPx"] = p.get("lastPx", p.get("entryPx"))
@@ -930,7 +1242,8 @@ def run_cycle(led, snapshot, source="actions"):
     for q, ind, sscore in picked:
         kind = kind_of(q, ind)
         tm = timemachine(q.get("closes") or [],
-                         ind["price"], upper, lower, horizon=10, n_sims=10000,
+                         ind["price"], upper, lower, horizon=10,
+                         n_sims=int(SIM_COUNT_OVERRIDE) if SIM_COUNT_OVERRIDE else 10000,
                          seed=1000 * run_no + (sum(ord(ch) for ch in q["symbol"]) % 997))
         r_macro = role_macro(q, snapshot, q.get("market"))
         r_chart = role_chart(ind)
@@ -987,7 +1300,14 @@ def run_cycle(led, snapshot, source="actions"):
             market_mult = fx if q["market"] == "US" else 1.0
             px = float(ind["price"])
             cash_avail = float(led["cash_krw"])
-            alloc = min(cash_avail, (float(led["capital_krw"]) / max_pick) * 0.98)
+            eq_now = float(pf_pre.get("equityKrw") or ledger_capital(led))
+            omode = str(settings.get("order_mode") or "equal")
+            if omode == "amount" and float(settings.get("order_amount_krw") or 0) > 0:
+                alloc = min(cash_avail, float(settings["order_amount_krw"]))
+            elif omode == "pct" and float(settings.get("order_pct") or 0) > 0:
+                alloc = min(cash_avail, eq_now * float(settings["order_pct"]) / 100.0)
+            else:
+                alloc = min(cash_avail, (eq_now / max_pick) * 0.98)
             qty = math.floor((alloc / (px * market_mult)) if px * market_mult > 0 else 0)
             if qty >= 1:
                 notional_krw = qty * px * market_mult
@@ -998,13 +1318,17 @@ def run_cycle(led, snapshot, source="actions"):
                     fee = notional_krw * (BUY_FEE_PCT / 100.0)
             if qty >= 1:
                 led["cash_krw"] = cash_avail - notional_krw - fee
+                ste = ensure_stats(led)
+                ste["total_fees_krw"] = int(round(float(ste.get("total_fees_krw") or 0) + fee))
+                if not ste.get("first_started_at"):
+                    ste["first_started_at"] = at
                 pos = {
                     "id": "P%d-%s" % (run_no, q["code"]),
                     "symbol": q["symbol"], "ySymbol": q["symbol"], "code": q["code"],
                     "name": q["name"], "market": q["market"], "kind": kind,
                     "qty": qty,
                     "entryPx": r2(px), "entryPxKrw": round(px * market_mult, 0),
-                    "entryAt": at, "entryRound": run_no,
+                    "entryAt": short_at(at), "entryRound": run_no,
                     "entryFx": round(fx, 2),
                     "targetPct": upper, "stopPct": lower, "trailPct": trail,
                     "targetPx": r2(px * (1.0 + upper / 100.0)),
@@ -1113,37 +1437,65 @@ def run_cycle(led, snapshot, source="actions"):
 
     elapsed_ms = int((time.time() - t0) * 1000)
     rec = {
-        "run": run_no, "at": at, "source": source, "status": "ok",
+        "run": run_no, "at": short_at(at), "source": source, "status": "ok",
         "data_freshness": fresh, "scanCount": len(scope_quotes),
         "candidates": len(candidates),
         "entered": len(opened), "exited": len(auto_closed),
-        "enteredKrw": round(sum(float(p["qty"]) * float(p["entryPxKrw"]) for p in opened), 0),
-        "equityKrw": pf["equityKrw"], "pnlPct": pf["netPnlPct"],
-        "elapsedMs": elapsed_ms,
-        "focus": {"symbol": focus["symbol"], "name": focus["name"],
-                  "verdict": focus["verdict"], "consensusScore": focus["consensusScore"]} if focus else None,
-        "opened": [p["code"] for p in opened],
-        "closed": [t["code"] + ":" + t["reason"] for t in auto_closed],
+        "equityKrw": int(round(pf["equityKrw"])), "pnlPct": nshort(pf["netPnlPct"]),
+        "focus": {"symbol": focus["symbol"], "name": focus["name"], "verdict": focus["verdict"]} if focus else None,
     }
     led["run_log"].append(rec)
-    led["run_log"] = led["run_log"][-400:]
+    led["run_log"] = led["run_log"][-CAPS["RUN_LOG"]:]
     led["equity_curve"].append({
-        "run": run_no, "at": at, "equityKrw": pf["equityKrw"], "cashKrw": pf["cashKrw"],
-        "investedKrw": pf["investedKrw"], "pnlPct": pf["netPnlPct"],
-        "data_freshness": fresh,
+        "run": run_no, "at": short_at(at), "equityKrw": int(round(pf["equityKrw"])), "pnlPct": nshort(pf["netPnlPct"]),
     })
-    led["equity_curve"] = led["equity_curve"][-5000:]
+    led["equity_curve"] = compact_equity_curve(led["equity_curve"], CAPS["EQUITY"])
 
-    # 일별 자산곡선 (마지막 스냅샷 유지)
+    # 일별 롤업(daily_summary) 1일 1행 — 최대 365행
     today = now_kst().strftime("%Y-%m-%d")
-    de = led["daily_equity"]
-    if de and de[-1].get("date") == today:
-        de[-1].update({"equityKrw": pf["equityKrw"], "pnlPct": pf["netPnlPct"],
-                       "runs": sum(1 for e in led["equity_curve"] if str(e.get("at", ""))[:10] == today)})
-    else:
-        de.append({"date": today, "equityKrw": pf["equityKrw"], "pnlPct": pf["netPnlPct"],
-                   "runs": sum(1 for e in led["equity_curve"] if str(e.get("at", ""))[:10] == today)})
-    led["daily_equity"] = de[-120:]
+    st = ensure_stats(led)
+    ds = led.setdefault("daily_summary", [])
+    row = ds[-1] if (ds and ds[-1].get("date") == today) else None
+    if row is None:
+        row = {"date": today, "runs": 0, "trades": 0, "wins": 0, "losses": 0,
+               "open": int(round(sod)), "close": int(round(pf["equityKrw"])),
+               "high": int(round(pf["equityKrw"])), "low": int(round(pf["equityKrw"])), "pnl_krw": 0}
+        ds.append(row)
+    row["runs"] = int(row.get("runs") or 0) + 1
+    row["close"] = int(round(pf["equityKrw"]))
+    row["high"] = int(round(max(float(row.get("high") or pf["equityKrw"]), pf["equityKrw"])))
+    row["low"] = int(round(min(float(row.get("low") or pf["equityKrw"]), pf["equityKrw"])))
+    row["trades"] = int(row.get("trades") or 0) + len(auto_closed)
+    for t in auto_closed:
+        npv = safe_float(t.get("netPnlPct"), 0.0) or 0.0
+        if npv > 0:
+            row["wins"] = int(row.get("wins") or 0) + 1
+        elif npv < 0:
+            row["losses"] = int(row.get("losses") or 0) + 1
+        row["pnl_krw"] = int(round(float(row.get("pnl_krw") or 0) + (safe_float(t.get("netPnlKrw"), 0.0) or 0.0)))
+    if len(ds) > CAPS["DAILY"]:
+        promote_daily_to_monthly(led)
+
+    # 누적 통계(영구 카운터) — peak equity · MDD 갱신
+    st["total_runs"] = run_no
+    if not st.get("first_started_at"):
+        st["first_started_at"] = at
+    st["peak_equity_krw"] = max(float(st.get("peak_equity_krw") or 0), float(pf["equityKrw"]))
+    if st["peak_equity_krw"] > 0:
+        cur_dd = round((st["peak_equity_krw"] - pf["equityKrw"]) / st["peak_equity_krw"] * 100.0, 2)
+        if cur_dd > float(st.get("max_drawdown_pct") or 0):
+            st["max_drawdown_pct"] = cur_dd
+    st["active_days"] = len(led["daily_summary"])
+    led["stats"] = st
+    pf["mddPct"] = round(max(float(pf.get("mddPct") or 0), float(st.get("max_drawdown_pct") or 0)), 2)
+    pf["archivedTrades"] = int(st.get("archived_trade_count") or 0)
+    pf["feesKrw"] = round(float(st.get("total_fees_krw") or 0))
+    # 구 daily_equity 제거 (daily_summary 로 일원화 — 용량 절약)
+    if "daily_equity" in led:
+        try:
+            del led["daily_equity"]
+        except Exception:
+            pass
     led["updated_at"] = at
     return rec
 
@@ -1152,7 +1504,9 @@ def run_cycle(led, snapshot, source="actions"):
 # 실행 (CLI / 로컬 24h 스크립트 공용 API)
 # ═══════════════════════════════════════════════════════════════════════════
 def apply_overrides(led, market=None, upper_pct=None, lower_pct=None, trail_pct=None,
-                    candidate_count=None, target_runs=None, interval_minutes=None):
+                    candidate_count=None, target_runs=None, interval_minutes=None,
+                    interval_seconds=None, capital_krw=None, order_mode=None,
+                    order_amount_krw=None, order_pct=None):
     st = led["settings"]
     if market in ("ALL", "KR", "US"):
         st["market_scope"] = market
@@ -1168,6 +1522,30 @@ def apply_overrides(led, market=None, upper_pct=None, lower_pct=None, trail_pct=
         st["target_runs"] = int(target_runs)
     if interval_minutes is not None and int(interval_minutes) >= 1:
         st["interval_minutes"] = int(interval_minutes)
+        st["interval_seconds"] = int(interval_minutes) * 60
+    if interval_seconds is not None and int(interval_seconds) >= 2:
+        st["interval_seconds"] = int(min(21600, int(interval_seconds)))
+    if capital_krw is not None:
+        # 자본금 인자: 새 원장이면 그대로 시작 자본, 기존 원장이면 차액 반영(기록 보존)
+        try:
+            nc = float(capital_krw)
+            if nc > 0:
+                st["capital_krw"] = int(round(nc))
+                if abs(ledger_capital(led) - nc) > 0.5 and int(led.get("total_runs") or 0) > 0:
+                    apply_capital_change(led, nc)
+                elif not led.get("positions") and int(led.get("total_runs") or 0) == 0:
+                    led["capital_krw"] = float(nc)
+                    led["cash_krw"] = float(nc)
+        except Exception:
+            pass
+    if order_mode in ("equal", "amount", "pct"):
+        st["order_mode"] = order_mode
+    if order_amount_krw is not None and float(order_amount_krw) > 0:
+        st["order_amount_krw"] = int(round(float(order_amount_krw)))
+    if order_pct is not None and float(order_pct) > 0:
+        st["order_pct"] = float(min(100.0, float(order_pct)))
+    norm_money_settings(st)
+    refresh_portfolio(led, float(led.get("fx_usdkrw") or 1400))
     led["portfolio"]["maxPositions"] = int(st["candidate_count"])
     return led
 
@@ -1176,21 +1554,45 @@ def run_engine_once(data_dir, source="actions", overrides=None):
     led = load_ledger(data_dir)
     if overrides:
         apply_overrides(led, **overrides)
-    snap, errors = fetch_market()
-    if not snap.get("quotes"):
-        # 직전 스냅샷이 있으면 STALE 로 표기하고 그대로 실행(가격 변동 없음 정직 처리)
+
+    snap = None
+    errors = []
+    remain = backoff_remain_sec(led)
+    if remain > 0:
+        # 429 백오프 중 — 외부 시세 호출 생략, 직전 스냅샷을 정직하게 'SNAPSHOT' 으로 표시
+        errors.append("backoff %ds" % remain)
+    else:
+        try:
+            snap, errors = fetch_market()
+        except Exception as e:  # noqa: BLE001
+            snap, errors = {"quotes": []}, [str(e)]
+        if snap.get("quotes"):
+            note_net_success(led)
+        else:
+            st = 429 if any("429" in str(e) for e in errors) else None
+            note_net_failure(led, status=st, msg="; ".join(errors[:2]))
+
+    if not snap or not snap.get("quotes"):
+        # 직전 스냅샷 캐시로 진행 (가짜 수익률 0 — 데이터 신선도를 SNAPSHOT/STALE 로 정직 표기)
         old_p = snapshot_path(data_dir)
         if os.path.exists(old_p):
             try:
                 with open(old_p, encoding="utf-8") as f:
                     old = json.load(f)
-                old["data_freshness"] = "STALE"
-                old["at"] = snap["at"]
+                old["data_freshness"] = "SNAPSHOT" if remain > 0 or old.get("quotes") else "STALE"
+                old["at"] = iso_now()
                 old["errors"] = errors[:10]
+                old["note"] = "직전 스냅샷 캐시 사용(429 백오프/오류) · 가격 변동 없음 · 점검용(투자 권유 아님)"
                 snap = old
             except Exception:
-                pass
-    save_json_atomic(snapshot_path(data_dir), snap)
+                snap = {"quotes": [], "indices": {}, "fx_usdkrw": led.get("fx_usdkrw") or 1400.0,
+                        "at": iso_now(), "data_freshness": "STALE", "errors": errors[:10]}
+        else:
+            snap = {"quotes": [], "indices": {}, "fx_usdkrw": led.get("fx_usdkrw") or 1400.0,
+                    "at": iso_now(), "data_freshness": "STALE", "errors": errors[:10]}
+
+    if snap.get("quotes"):
+        save_json_atomic(snapshot_path(data_dir), snap)
     rec = run_cycle(led, snap, source=source)
     save_json_atomic(ledger_path(data_dir), led)
     return led, rec, snap
@@ -1207,6 +1609,12 @@ def main(argv=None):
     ap.add_argument("--candidate-count", type=int, default=None)
     ap.add_argument("--target-runs", type=int, default=None, help="0=무한(24h 상시)")
     ap.add_argument("--interval-minutes", type=int, default=None)
+    ap.add_argument("--interval-seconds", type=int, default=None)
+    ap.add_argument("--capital-krw", type=float, default=None, help="시작 자본금(원) — 기존 원장이면 차액만 반영")
+    ap.add_argument("--order-mode", default=None, choices=["equal", "amount", "pct"])
+    ap.add_argument("--order-amount-krw", type=float, default=None, help="1회 매수 금액(원)")
+    ap.add_argument("--order-pct", type=float, default=None, help="1회 매수 비중(%)")
+    ap.add_argument("--apply-capital", type=float, default=None, help="기존 원장에 자본금 변경만 차액 반영하고 종료")
     ap.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
     ap.add_argument("--source", default="actions")
     ap.add_argument("--reset", action="store_true", help="수동 초기화(반드시 백업 후)")
@@ -1226,11 +1634,23 @@ def main(argv=None):
         return 0
 
     led = load_ledger(data_dir)
+    if args.apply_capital is not None:
+        res = apply_capital_change(led, args.apply_capital)
+        if res.get("ok"):
+            save_json_atomic(ledger_path(data_dir), led)
+            print("자본금 반영 완료: %s → %s원 (차액 %+d원%s)" % (
+                format(int(res["from"]), ","), format(int(res["to"]), ","), int(res["diff"]),
+                " · 현금 부족으로 일부만" if res.get("partial") else ""))
+            return 0
+        print("실패:", res.get("error"))
+        return 1
+
     if args.status:
         print(json.dumps({"total_runs": led.get("total_runs"), "settings": led.get("settings"),
                           "portfolio": led.get("portfolio"), "last_run_at": led.get("last_run_at"),
                           "last_run_status": led.get("last_run_status"),
-                          "data_freshness": led.get("data_freshness")}, ensure_ascii=False, indent=1))
+                          "data_freshness": led.get("data_freshness"),
+                          "stats": led.get("stats"), "net_state": led.get("net_state")}, ensure_ascii=False, indent=1))
         return 0
 
     if not args.reset and os.path.exists(ledger_path(data_dir)):
@@ -1251,6 +1671,16 @@ def main(argv=None):
         overrides["target_runs"] = args.target_runs
     if args.interval_minutes is not None:
         overrides["interval_minutes"] = args.interval_minutes
+    if args.interval_seconds is not None:
+        overrides["interval_seconds"] = args.interval_seconds
+    if args.capital_krw is not None:
+        overrides["capital_krw"] = args.capital_krw
+    if args.order_mode is not None:
+        overrides["order_mode"] = args.order_mode
+    if args.order_amount_krw is not None:
+        overrides["order_amount_krw"] = args.order_amount_krw
+    if args.order_pct is not None:
+        overrides["order_pct"] = args.order_pct
 
     # target_runs 존중: 목표 도달 시 자동 휴면
     cur_target = int((overrides.get("target_runs") if "target_runs" in overrides else led["settings"].get("target_runs")) or 0)
@@ -1270,10 +1700,12 @@ def main(argv=None):
             print("DORMANT · 누적 %d회 / 목표 %d회 도달 — 중지" % (int(led.get("total_runs") or 0), tgt))
             break
         led, rec, snap = run_engine_once(data_dir, source=args.source, overrides=None)
-        print("RUN #%d · %s · 신선도 %s · 스캔 %d · 후보 %d · 진입 %d · 청산 %d · 가상자산 %s원 (%+.2f%%) · %dms" % (
+        ns = led.get("net_state") or {}
+        bo_tx = (" · ⏳ 429 백오프 %ss" % ns.get("backoff_seconds")) if backoff_remain_sec(led) > 0 else ""
+        print("RUN #%d · %s · 신선도 %s · 스캔 %d · 후보 %d · 진입 %d · 청산 %d · 가상자산 %s원 (%+.2f%%) · %dms%s" % (
             rec["run"], rec["at"], rec.get("data_freshness"), rec.get("scanCount", 0),
             rec.get("candidates", 0), rec.get("entered", 0), rec.get("exited", 0),
-            format(int(rec.get("equityKrw") or 0), ","), rec.get("pnlPct", 0.0), rec.get("elapsedMs", 0)))
+            format(int(rec.get("equityKrw") or 0), ","), rec.get("pnlPct", 0.0), rec.get("elapsedMs", 0), bo_tx))
         if i < n - 1 and args.interval_s > 0:
             time.sleep(args.interval_s)
     return 0

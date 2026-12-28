@@ -17,13 +17,15 @@
 
 ### (A) 🖥️ PC 브라우저 홈피 24시간 가동 — **추천 (설치 0 · 더블클릭 0)**
 1. PC 크롬/엣지에서 **https://wewinjps.github.io/donjul-radar-engine/** 를 엽니다.
-2. 설정 입력 → **`▶ 24시간 가동 시작`** 한 번만 누르면 끝.
-   - **`가동 횟수`**: 숫자 직접 입력 · **`0` = 24시간 무한 상시**
-   - **`실행 간격(분)`**: `1` · `5` · `10` · `30` · `60`분 등 자유 입력
-   - **`시장 범위`**: 전체(한국+미국) / 🇰🇷 한국장 / 🇺🇸 미국장
-   - **`상단 목표 %` · `하단 기준 %` · `추적 정리 %` · `후보 수`**
+2. 설정 입력 → 3트랙 버튼 중 하나만 누르면 끝.
+   - **`🟢 24시간 상시 가동`** — `target=0` 무한 반복(권장 5분 간격)
+   - **`🔁 N회 연속 가동`** — `가동 횟수`에 숫자를 넣으면 버튼 라벨이 `🔁 10회 연속 가동`처럼 바뀌고, 누르면 **정확히 N회만 고속 버스트(기본 3초)로 돌고 자동 정지**
+   - **`⏸ 일시정지`** · **`⚡ 지금 1회 스캔`**
+   - **빠른 간격 프리셋**: `즉시(3초)` · `10초` · `30초` · `1분` · `5분` · `30분` (클릭 즉시 저장 + 진행 중 카운트다운 재계산) 또는 초 단위 직접 입력(2초~6시간)
+   - **금액 설정**: `시작 자본금(원)` (프리셋 `100만`·`500만`·`1,000만`·`3,000만`·`1억` + 직접 입력) · `1회 매수 방식`(자동 균등 / 1회 매수 금액(원) / 자본 대비 %) · `1회 매수 금액(원)` · `1회 매수 비중(%)` · **`💰 자본금 반영 (차액만)`** 버튼(기존 현금에 차액만 가감 — 포지션·체결·자산곡선 보존)
+   - **`시장 범위`** 전체(한국+미국) / 🇰🇷 한국장 / 🇺🇸 미국장 · **`상단 목표 %` · `하단 기준 %` · `추적 정리 %` · `후보 수`**
 3. 켜 두면 지정 간격마다 **자동으로 7역할 스캔 → 가상 진입 → 가상 정리** 가 돌고,
-   **다음 실행까지 카운트다운(MM:SS)** · **최근 하트비트 시각** 이 표시됩니다.
+   **`🔁 5회 연속 진행 중: 3 / 5회 · 다음까지 3초`** 처럼 모드가 구분된 진행 바 · **카운트다운** · **최근 하트비트 시각** 이 표시됩니다.
 4. **`💡 화면 꺼짐 방지: ON`** 토글을 켜면 `navigator.wakeLock` 으로 PC 화면이 잠들지 않습니다(지원 브라우저: 크롬/엣지).
 5. 새로고침(F5) · 탭을 닫았다 다시 열기 · **PC 재부팅 후에도** `auto_running: true`, 누적 횟수, 포지션, 자산곡선, 체결 로그, 입력값이 **단 1건도 리셋되지 않고 그대로 이어집니다**.
    - 저장 위치: 브라우저 `localStorage` (`donjul_radar_ledger_v2` · `donjul_radar_settings_v2` · `donjul_pc_radar_auto_v1`)
@@ -42,11 +44,13 @@
 - Windows: 저장소를 내려받아 **`start_24h.bat` 더블클릭** → 로컬 엔진이 30분마다 돌고 `data/ledger.json` 에 영구 누적 저장 + 브라우저로 `http://127.0.0.1:8787/index.html` 자동 오픈.
 - 직접 실행:
   ```bash
-  python run_local_24h.py                          # 30분 간격 · 무한(24시간 상시)
-  python run_local_24h.py --interval-minutes 5     # 5분 간격
-  python run_local_24h.py --runs 12                # 12회만
-  python run_local_24h.py --once                   # 지금 1회만
+  python run_local_24h.py                                   # 5분 기본 · 무한(24시간 상시)
+  python run_local_24h.py --interval-seconds 3 --runs 100   # 3초 고속 버스트 100회
+  python run_local_24h.py --capital-krw 5000000 --order-mode amount --order-amount-krw 500000
+  python run_local_24h.py --capital-krw 30000000 --order-mode pct --order-pct 10
+  python run_local_24h.py --once                             # 지금 1회만
   ```
+- `workflow_dispatch`(Actions 수동 실행) 입력: `runs` · `interval_s` · `market` · `upper_pct` · `lower_pct` · `trail_pct` · `candidate_count` · `target_runs` · `interval_minutes` · `interval_seconds` · `capital_krw` · `order_mode` · `order_amount_krw` · `order_pct`
 - 표준 라이브러리만 사용(`urllib` · `http.server`) — `pip install` 0건.
 
 ---
@@ -92,7 +96,37 @@ donjul-radar-engine/
 
 ---
 
-## 5. 보안 · 한계 (정직 표기)
+## 5. ♻️ 1년(365일·525,600회) 무중단 용량 안전 설계 (실측)
+
+| 항목 | 상한/규칙 | 크기 |
+| --- | --- | --- |
+| `stats` (누적 카운터) | `total_runs`·`first_started_at`·`active_days`·`wins`·`losses`·`closed_trades`·`realized_pnl_krw`·`total_fees_krw`·`peak_equity_krw`·`max_drawdown_pct`·`archived_trade_count` — **O(1) 영구** (절대 손실/리셋 없음) | < 1 KB |
+| `daily_summary[]` | 하루 1행 롤업(open/close/high/low/runs/trades/wins/losses/pnl_krw) · **최대 365행** | ~50 KB |
+| `monthly_summary[]` | 365행 초과 시 가장 오래된 달을 **무손실 승격** · 월 1행 · **최대 120행(10년)** | ~18 KB |
+| `equity_curve[]` | **최대 500포인트** 자동 다운샘플링(첫·최근 유지, 중간 균등 병합) | ~35 KB |
+| `trades[]` | **최근 300건 롤링** (밀려나는 건 `stats`·`daily_summary`·`monthly_summary`에 100% 반영) | ~112 KB |
+| `run_log[]` (logs) | **최근 100줄 롤링** | ~23 KB |
+| `positions` · `last_radar` · `candidates` | 현재 상태만 (최대 20 후보) | ~22 KB |
+
+**실측(시뮬레이션 결과 · 2026-12-28)**
+
+| 시뮬레이션 | JS(`radar_core.js`) | Python(`radar_runner.py`) |
+| --- | --- | --- |
+| 1,440회 = 30일 × 30분 | **195.3 KB** (체결 300 롤링 · 누적 청산 1,637 · archived 1,337) | **195.9 KB** (청산 1,605 · archived 1,305) |
+| 5,000회 연속 | **189.8 KB** | ~190 KB |
+| **365일 풀스펙**(daily 365 + monthly 109 + 곡선 500 + 체결 300 + 로그 100) | **263.5 KB (5,000 KB의 5.27%)** | **264.0 KB (5.28%)** |
+
+→ **어떤 경우에도 300 KB 미만** (localStorage 5 MB의 약 5~6% · 1년≈525,600회 무중단에도 동일 크기 유지).
+
+- **QuotaExceededError 방어**: `localStorage.setItem` 실패 시 `trades 300→150→80→30` · `equity_curve 500→250→120→60` · `run_log 100→40→20→10` 로 자동 축소 재시도 — **통계·포지션·설정은 절대 보존**
+- **저장 용량 게이지**(홈피): `용량 안전: XX.X KB / 5,000 KB (X.X%) · 자동 압축 ON · 365일/525,600회 무제한 · 429 백오프 ON` (70% 이상이면 경고 배지)
+- **외부 시세 429 차단 원천 방어**: 시세 캐시 TTL **장중 60초+ / 장외·주말 10분+**(백오프 중엔 외부 호출 생략) · **HTTP 429/연속 오류 시 지수 백오프 60s → 120s → 300s → 900s** 후 직전 스냅샷(정직하게 `SNAPSHOT` 표기)으로 자동 루프 지속 — 에러로 멈추지 않음
+- **GitHub 원장 비대화 방지**: `data/ledger.json` 도 **≤ 300 KB 상한 유지**(compact JSON · 동일 롤업 규칙) · Actions 는 1,440커밋/월이어도 public repo 무료(분 제한 없음) · 저장소는 수~수십 MB 수준 유지(필요 시 `git gc` / shallow clone 안내)
+- **단일 시스템 완전 격리**: `donjul-radar-engine` + `donjul-scanner` 레이더 모듈만 사용. `donjul-api` · `Aiven` · `Render` · `nighthawk-command` 호출 0회 · 수정 0회 · localStorage 키는 `donjul_radar_*` 5종뿐(타 앱 키 공유 0건)
+
+---
+
+## 6. 보안 · 한계 (정직 표기)
 
 - 🔒 공개 저장소에 **비밀번호 · 토큰 · API 키 평문 0건** (로그인·결제·계좌 정보 없음, API 키 자체를 쓰지 않음)
 - 🧾 GitHub Actions `schedule` 은 GitHub 부하에 따라 **실제 실행이 몇 분~십수 분 늦어질 수 있음** (30분 cron 이라고 정확히 30:00 에 도는 것은 아님)
