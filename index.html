@@ -15,7 +15,7 @@
     <span class="logo" aria-hidden="true">🛰️</span>
     <div class="brand-tx">
       <h1>돈줄스캐너 · 원형 다중 AI 레이더 <em>독립 24시간 관제 홈피</em></h1>
-      <p class="sub">가상 1,000만 원 모의투자 · 7역할 교차 스캔 · PC 24시간 상시 가동 전용 · 점검용(투자 권유 아님)</p>
+      <p class="sub">가상 <span id="subCapital">1,000만 원</span> 모의투자 · 7역할 교차 스캔 · PC 24시간 상시 가동 전용 · 점검용(투자 권유 아님)</p>
     </div>
   </div>
   <div class="badges">
@@ -94,6 +94,13 @@
         <label class="f"><span>하단 기준 %</span><input id="inLower" type="number" min="-30" max="-0.5" step="0.5" inputmode="decimal" value="-5"></label>
         <label class="f"><span>추적 정리 %</span><input id="inTrail" type="number" min="0.1" max="20" step="0.5" inputmode="decimal" value="3"></label>
         <label class="f"><span>시작 자본금(원) <small id="capNote">기본 1,000만</small></span><input id="inCapital" type="number" min="100000" max="1000000000000" step="100000" inputmode="numeric" value="10000000"></label>
+        <div class="cap-actions" id="capActions" aria-live="polite">
+          <div class="cap-btns">
+            <button type="button" class="cap-btn cap-apply idle" id="btnApplyCapital">💰 자본금 반영</button>
+            <button type="button" class="cap-btn cap-reset" id="btnResetFresh">🔄 입력 금액으로 초기화·새로 시작</button>
+          </div>
+          <div class="cap-hint" id="capHint" hidden></div>
+        </div>
         <label class="f"><span>1회 매수 방식</span>
           <select id="inOrderMode">
             <option value="equal">자동 균등 (자본 ÷ 후보 수)</option>
@@ -119,7 +126,6 @@
         <button type="button" class="preset" data-krw="10000000">1,000만</button>
         <button type="button" class="preset" data-krw="30000000">3,000만</button>
         <button type="button" class="preset" data-krw="100000000">1억</button>
-        <button type="button" class="preset preset-apply" id="btnApplyCapital">💰 자본금 반영 (차액만)</button>
       </div>
       <div class="btns">
         <button id="btnStart" class="btn primary" type="button">🟢 24시간 상시 가동</button>

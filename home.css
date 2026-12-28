@@ -189,6 +189,37 @@ input, select { font: inherit; }
 .note { margin-top: 10px; font-size: 11.5px; color: var(--tx3); line-height: 1.6; }
 .note b { color: var(--tx2); }
 
+/* ── 시작 자본금 반영 · 초기화 원클릭 (입력칸 바로 아래 · 모바일 한눈에) ── */
+.brand-tx .sub #subCapital { color: var(--amber); font-weight: 900; }
+.cap-actions { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0; }
+.cap-btns { display: flex; gap: 6px; align-items: stretch; }
+.cap-btn {
+  flex: 1 1 0; min-width: 0; border-radius: 11px; padding: 10px 8px;
+  font-size: 13px; font-weight: 900; line-height: 1.25; word-break: keep-all;
+  border: 1px solid var(--line2); background: var(--bg2); color: var(--tx2);
+  transition: transform .08s, filter .15s, box-shadow .2s, background .15s;
+}
+.cap-btn:active { transform: scale(.98); }
+.cap-apply.idle { border-color: color-mix(in srgb, var(--amber) 42%, var(--line)); color: var(--amber2); background: transparent; }
+.cap-apply.hot {
+  flex: 1.2 1 0; color: #1a1204; border-color: #ffe08a; font-size: 14px;
+  background: linear-gradient(180deg, #ffd166, #f7a81b);
+  box-shadow: 0 0 0 2px rgba(247, 179, 43, .35), 0 12px 26px -12px rgba(247, 179, 43, .9);
+  animation: capPulse 1.15s ease-in-out infinite;
+}
+@keyframes capPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(247, 179, 43, .32), 0 12px 26px -12px rgba(247, 179, 43, .85); }
+  50% { box-shadow: 0 0 0 5px rgba(247, 179, 43, .18), 0 14px 30px -10px rgba(247, 179, 43, 1); }
+}
+.cap-reset {
+  flex: 1.15 1 0; font-size: 12px;
+  border-color: color-mix(in srgb, var(--down) 45%, var(--line)); color: #9cc6ff;
+  background: color-mix(in srgb, var(--down) 8%, transparent);
+}
+.cap-hint { font-size: 11.5px; font-weight: 800; color: var(--amber); line-height: 1.45; word-break: keep-all; }
+.cap-hint[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .cap-apply.hot { animation: none; } }
+
 /* ── 차트 ── */
 .chart { width: 100%; min-height: 240px; }
 .chart svg { width: 100%; height: auto; display: block; }
@@ -284,6 +315,10 @@ table.tbl tr:last-child td { border-bottom: 0; }
   .node .nm b { font-size: 9.5px; }
   .core-v { font-size: 11px; }
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cap-btn { padding: 10px 6px; font-size: 12.5px; }
+  .cap-apply.hot { font-size: 13.5px; }
+  .cap-reset { font-size: 11.5px; }
+  .cap-hint { font-size: 11px; }
   .presets { gap: 5px; }
   .preset { padding: 4px 9px; font-size: 11px; }
   .runrow { grid-template-columns: 42px 58px 1fr; }
