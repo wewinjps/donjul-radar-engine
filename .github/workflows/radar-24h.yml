@@ -1,0 +1,117 @@
+name: 🛰️ Donjul Radar 24h Standalone Engine
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🛰️ 돈줄스캐너 — 독립 24시간 모의투자 레이더 엔진 (GitHub Actions · 0원)
+#   · 기존 donjul-api · Render · Aiven · nighthawk-command 와 완전 분리 (호출 0회)
+#   · 30분마다 자동 실행 → data/ledger.json 에 누적 저장(append) → 저장소에 자동 커밋
+#   · data/ledger.json 의 target_runs > 0 이고 total_runs >= target_runs 면 자동 휴면
+#   · 수동 실행(workflow_dispatch): runs(1~20회 연속) · 시장 · 상단/하단/추적/후보수 지정
+#   · 실돈 0원 · 계좌 연동 0건 · 출금 권한 0건 · API 키 0건(공개 시세만 사용)
+# ═══════════════════════════════════════════════════════════════════════════
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'      # 30분마다 24시간 독립 자동 가동 (GitHub Actions 무료)
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: '연속 실행 횟수 (1~20)'
+        required: false
+        default: '1'
+      interval_s:
+        description: '연속 실행 사이 대기(초)'
+        required: false
+        default: '0'
+      market:
+        description: '시장 범위 ALL / KR / US (빈칸 = 원장 설정 유지)'
+        required: false
+        default: ''
+      upper_pct:
+        description: '상단 목표 % (빈칸 = 원장 설정 유지)'
+        required: false
+        default: ''
+      lower_pct:
+        description: '하단 기준 % (음수, 빈칸 = 원장 설정 유지)'
+        required: false
+        default: ''
+      trail_pct:
+        description: '추적 정리 % (빈칸 = 원장 설정 유지)'
+        required: false
+        default: ''
+      candidate_count:
+        description: '후보 수 / 최대 가상 포지션 (빈칸 = 원장 설정 유지)'
+        required: false
+        default: ''
+      target_runs:
+        description: '가동 횟수 목표 (0 = 24시간 무한, 빈칸 = 원장 설정 유지)'
+        required: false
+        default: ''
+      interval_minutes:
+        description: '권장 실행 간격(분) 저장값 (빈칸 = 유지)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: donjul-radar-24h-standalone
+  cancel-in-progress: false
+
+jobs:
+  radar-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.11 (표준 라이브러리만 · pip install 0건)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run standalone radar engine
+        shell: bash
+        env:
+          IN_RUNS: ${{ github.event.inputs.runs }}
+          IN_INTERVAL_S: ${{ github.event.inputs.interval_s }}
+          IN_MARKET: ${{ github.event.inputs.market }}
+          IN_UPPER: ${{ github.event.inputs.upper_pct }}
+          IN_LOWER: ${{ github.event.inputs.lower_pct }}
+          IN_TRAIL: ${{ github.event.inputs.trail_pct }}
+          IN_PICK: ${{ github.event.inputs.candidate_count }}
+          IN_TARGET: ${{ github.event.inputs.target_runs }}
+          IN_INTV_MIN: ${{ github.event.inputs.interval_minutes }}
+        run: |
+          set -euo pipefail
+          ARGS=(--runs "${IN_RUNS:-1}")
+          [ -n "${IN_INTERVAL_S:-}" ] && ARGS+=(--interval-s "${IN_INTERVAL_S}")
+          [ -n "${IN_MARKET:-}" ] && ARGS+=(--market "${IN_MARKET}")
+          [ -n "${IN_UPPER:-}" ] && ARGS+=(--upper-pct "${IN_UPPER}")
+          [ -n "${IN_LOWER:-}" ] && ARGS+=(--lower-pct "${IN_LOWER}")
+          [ -n "${IN_TRAIL:-}" ] && ARGS+=(--trail-pct "${IN_TRAIL}")
+          [ -n "${IN_PICK:-}" ] && ARGS+=(--candidate-count "${IN_PICK}")
+          [ -n "${IN_TARGET:-}" ] && ARGS+=(--target-runs "${IN_TARGET}")
+          [ -n "${IN_INTV_MIN:-}" ] && ARGS+=(--interval-minutes "${IN_INTV_MIN}")
+          echo "▶ python3 engine/radar_runner.py ${ARGS[*]:-} --source actions"
+          python3 engine/radar_runner.py "${ARGS[@]}" --source actions --data-dir "$GITHUB_WORKSPACE/data"
+
+      - name: Commit data/ledger.json & snapshot (영구 누적)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "donjul-radar-bot"
+          git config user.email "wewinjps@users.noreply.github.com"
+          git add data/ledger.json data/market_snapshot.json 2>/dev/null || true
+          [ -d data/backups ] && git add data/backups 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "변경 없음 — 커밋 생략"
+          else
+            KST=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S')
+            git commit -m "🛰️ radar run (${KST} KST) [skip ci]"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME:-main}" || true
+            git push origin "HEAD:${GITHUB_REF_NAME:-main}"
+          fi

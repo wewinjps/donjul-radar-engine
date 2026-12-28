@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="description" content="🛰️ 돈줄스캐너 독립 24시간 모의투자 레이더 관제 홈피 — 가상 1,000만 원 · 7역할 교차 스캔 · 실돈 0원 · 기존 앱·서버 영향 0%">
+<title>🛰️ 돈줄스캐너 · 독립 24시간 레이더 관제</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23f7b32b' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f7b32b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">🛰️</span>
+    <div class="brand-tx">
+      <h1>돈줄스캐너 · 원형 다중 AI 레이더 <em>독립 24시간 관제 홈피</em></h1>
+      <p class="sub">가상 1,000만 원 모의투자 · 7역할 교차 스캔 · PC 24시간 상시 가동 전용 · 점검용(투자 권유 아님)</p>
+    </div>
+  </div>
+  <div class="badges">
+    <span class="badge ok">독립 홈피</span>
+    <span class="badge ok">기존 앱·서버 영향 0%</span>
+    <span class="badge safe">실돈 0원 · 출금 0건</span>
+    <span class="badge" id="bFresh">신선도 –</span>
+    <span class="badge" id="bSess">장외 시뮬</span>
+    <span class="badge" id="bBeat">하트비트 –</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- ── KPI ── -->
+  <section class="kpis" aria-label="핵심 지표">
+    <div class="kpi"><em>가상 자산</em><b id="kEquity">–</b><small id="kEquitySub">–</small></div>
+    <div class="kpi"><em>누적 수익률</em><b id="kPnl">–</b><small id="kPnlSub">–</small></div>
+    <div class="kpi"><em>승률</em><b id="kWin">–</b><small id="kWinSub">가상 청산 0건</small></div>
+    <div class="kpi"><em>MDD</em><b id="kMdd">–</b><small>최대 낙폭(고점 대비)</small></div>
+    <div class="kpi"><em>가동일수</em><b id="kDay">–</b><small id="kDaySub">30일 성과 추적 중</small></div>
+    <div class="kpi"><em>누적 횟수</em><b id="kRuns">–</b><small id="kRunsSub">목표 –</small></div>
+  </section>
+
+  <div class="grid-main">
+    <!-- ── 원형 레이더 ── -->
+    <section class="card radar-card">
+      <div class="card-h">
+        <b>🛰️ 원형 다중 AI 레이더</b>
+        <span class="muted" id="focusLabel">–</span>
+      </div>
+      <div class="stage" id="stage" role="img" aria-label="7역할 AI 원형 레이더 — 스캔·통과·차단·관찰·합의">
+        <svg class="rdr-svg" viewBox="0 0 400 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="sweepG" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f7b32b" stop-opacity=".38"/>
+              <stop offset="100%" stop-color="#f7b32b" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring" cx="200" cy="200" r="190"/>
+          <circle class="ring" cx="200" cy="200" r="142"/>
+          <circle class="ring" cx="200" cy="200" r="94"/>
+          <circle class="ring core-ring" cx="200" cy="200" r="54"/>
+          <line class="axis" x1="200" y1="10" x2="200" y2="390"/>
+          <line class="axis" x1="10" y1="200" x2="390" y2="200"/>
+          <g class="sweep" id="sweep"><path d="M200 200 L200 10 A190 190 0 0 1 364.5 105 Z" fill="url(#sweepG)"/></g>
+          <g id="links"></g>
+        </svg>
+        <div class="nodes" id="nodes"></div>
+        <div class="core" id="core">
+          <span class="core-k">가상 자산</span>
+          <b class="core-v" id="coreEquity">–</b>
+          <span class="core-p" id="corePnl">–</span>
+          <span class="core-vote" id="coreVote">합의 · 대기</span>
+        </div>
+      </div>
+      <div class="cap" id="cap">레이더 준비 중 — 원장을 불러오면 7역할이 스캔을 시작합니다.</div>
+    </section>
+
+    <!-- ── 24시간 가동 컨트롤 ── -->
+    <section class="card ctrl-card">
+      <div class="card-h">
+        <b>⚙️ 24시간 가동 설정</b>
+        <span class="tag">localStorage 영구 저장 · 새로고침·재부팅에도 보존</span>
+      </div>
+      <div class="form-grid">
+        <label class="f"><span>가동 횟수 <small>0 = 24시간 무한 상시</small></span><input id="inRuns" type="number" min="0" max="9999" step="1" inputmode="numeric" value="0"></label>
+        <label class="f"><span>실행 간격(분)</span><input id="inInterval" type="number" min="1" max="1440" step="1" inputmode="numeric" value="30"></label>
+        <label class="f"><span>시장 범위</span>
+          <select id="inMarket">
+            <option value="ALL">전체 (🇰🇷 한국장 + 🇺🇸 미국장)</option>
+            <option value="KR">🇰🇷 한국장</option>
+            <option value="US">🇺🇸 미국장</option>
+          </select></label>
+        <label class="f"><span>후보 수 (최대 포지션)</span><input id="inPick" type="number" min="1" max="20" step="1" inputmode="numeric" value="6"></label>
+        <label class="f"><span>상단 목표 %</span><input id="inUpper" type="number" min="0.5" max="30" step="0.5" inputmode="decimal" value="5"></label>
+        <label class="f"><span>하단 기준 %</span><input id="inLower" type="number" min="-30" max="-0.5" step="0.5" inputmode="decimal" value="-5"></label>
+        <label class="f"><span>추적 정리 %</span><input id="inTrail" type="number" min="0.1" max="20" step="0.5" inputmode="decimal" value="3"></label>
+      </div>
+      <div class="btns">
+        <button id="btnStart" class="btn primary" type="button">▶ 24시간 가동 시작</button>
+        <button id="btnPause" class="btn ghost" type="button">⏸ 일시정지</button>
+        <button id="btnOnce" class="btn gold" type="button">⚡ 지금 1회 스캔</button>
+      </div>
+      <div class="progress">
+        <div class="bar"><i id="pbar"></i></div>
+        <div class="prow">
+          <span id="pCount">누적 0회 / 목표 0회(무한)</span>
+          <span id="pNext">다음 실행까지 –</span>
+        </div>
+        <div class="prow dim">
+          <span id="pDay">가동 1일차 (30일 성과 추적 중)</span>
+          <span id="pBeat">최근 하트비트 –</span>
+        </div>
+        <div class="prow dim"><span id="pState">가동 상태: 정지</span><span id="pSnap">스냅샷 –</span></div>
+      </div>
+      <div class="toggles">
+        <button id="btnWake" class="btn ghost sm" type="button">💡 화면 꺼짐 방지: OFF</button>
+        <button id="btnBackup" class="btn ghost sm" type="button">⬇ JSON 백업</button>
+        <button id="btnRestore" class="btn ghost sm" type="button">⬆ JSON 복원</button>
+        <button id="btnCsv" class="btn ghost sm" type="button">⬇ 거래 CSV</button>
+        <button id="btnReset" class="btn danger sm" type="button">🗑 원장 초기화 (2중 확인)</button>
+        <button id="btnServer" class="btn ghost sm" type="button">🔄 서버 원장 새로고침</button>
+      </div>
+      <input type="file" id="fileRestore" accept=".json,application/json" hidden>
+      <div class="note" id="ctrlNote">처음 시작하면 <b>▶ 24시간 가동 시작</b> 한 번만 누르세요 — 지정 간격마다 자동으로 돌고, 이 탭을 닫았다 다시 열어도 누적 횟수·포지션·자산곡선·체결 로그가 그대로 이어집니다.</div>
+    </section>
+  </div>
+
+  <!-- ── 자산곡선 ── -->
+  <section class="card">
+    <div class="card-h"><b>📈 30일+ 누적 자산곡선 (가상)</b><span class="muted" id="chartNote">–</span></div>
+    <div class="chart" id="equityChart"></div>
+  </section>
+
+  <div class="grid-two">
+    <section class="card">
+      <div class="card-h"><b>📌 보유 가상 포지션</b><span class="muted" id="posCount">0건</span></div>
+      <div id="posList" class="tblwrap"></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><b>🧾 체결 로그 (가상 정리 기록)</b><span class="muted" id="tradeCount">0건</span></div>
+      <div id="tradeList" class="tblwrap"></div>
+    </section>
+  </div>
+
+  <div class="grid-two">
+    <section class="card">
+      <div class="card-h"><b>🔎 후보 7역할 판정</b><span class="muted" id="candAt">–</span></div>
+      <div id="candList" class="cand-grid"></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><b>🕘 최근 실행 로그</b><span class="muted" id="runLogAt">–</span></div>
+      <div id="runList" class="runlog"></div>
+    </section>
+  </div>
+
+  <section class="card" id="serverCard">
+    <div class="card-h"><b>🛰️ 독립 서버 엔진 (GitHub Actions · 30분 자동) 원장</b><span class="muted" id="srvBadge">불러오는 중…</span></div>
+    <div id="srvBody" class="srv-body">불러오는 중…</div>
+  </section>
+
+  <footer class="foot">
+    <p><b>독립 홈피 · 기존 donjul-api·Render·Aiven·nighthawk 영향 0% · 실돈 0원 · 계좌 연동 0건 · 출금 권한 0건 · 점검용(투자 권유 아님)</b></p>
+    <p class="dim">이 홈피는 PC 브라우저 탭에서 24시간 자동 순환(로컬 원장)하고, GitHub Actions 독립 엔진이 30분마다 서버 원장을 따로 쌓습니다. 두 원장은 가상 1,000만 원 · 실거래 0건으로만 동작합니다.</p>
+    <p><a href="https://wewinjps.github.io/donjul-scanner/">← 돈줄스캐너 앱</a> · <a href="https://github.com/wewinjps/donjul-radar-engine">GitHub 저장소</a> · <a href="https://github.com/wewinjps/donjul-radar-engine/actions">Actions 실행 기록</a></p>
+  </footer>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="radar_core.js"></script>
+<script src="home.js"></script>
+</body>
+</html>

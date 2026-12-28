@@ -1,0 +1,61 @@
+{
+ "schema": "donjul-radar-ledger-v2",
+ "app": "donjul-radar-engine",
+ "engine_version": "1.0.0",
+ "capital_krw": 10000000,
+ "start_date": "2026-12-28",
+ "created_at": "2026-12-28T13:33:19+09:00",
+ "updated_at": "2026-12-28T13:33:19+09:00",
+ "total_runs": 0,
+ "run_log": [],
+ "settings": {
+  "target_runs": 0,
+  "interval_minutes": 30,
+  "upper_pct": 5.0,
+  "lower_pct": -5.0,
+  "trail_pct": 3.0,
+  "candidate_count": 6,
+  "market_scope": "ALL"
+ },
+ "cash_krw": 10000000.0,
+ "positions": [],
+ "trades": [],
+ "equity_curve": [],
+ "daily_equity": [],
+ "portfolio": {
+  "capitalKrw": 10000000.0,
+  "equityKrw": 10000000.0,
+  "cashKrw": 10000000.0,
+  "investedKrw": 0.0,
+  "exposurePct": 0.0,
+  "netPnlKrw": 0.0,
+  "netPnlPct": 0.0,
+  "winRatePct": null,
+  "mddPct": 0.0,
+  "roundCount": 0,
+  "maxPositions": 6,
+  "haltedEntries": false,
+  "positionsCount": 0
+ },
+ "last_radar": null,
+ "candidates": [],
+ "last_run_at": null,
+ "last_run_status": "never",
+ "data_freshness": "UNKNOWN",
+ "data_source": "Yahoo Finance 공개 chart API (무료 · API 키 0)",
+ "fx_usdkrw": 1400.0,
+ "trade_cost_note": "가상 체결 비용: 매수 0.03%% / 매도 KR 0.23%%(수수료+거래세) · US 0.03%%",
+ "guards": {
+  "realOrders": 0,
+  "brokerLinked": false,
+  "withdrawAllowed": false,
+  "realMoneyKrw": 0
+ },
+ "word_audit": {
+  "ok": true,
+  "hits": [],
+  "checked": 20
+ },
+ "legal": "점검용 · 투자 권유 아님 · 가상 모의 기록(실거래 0건 · 계좌 연동 없음)",
+ "reset_history": []
+}
