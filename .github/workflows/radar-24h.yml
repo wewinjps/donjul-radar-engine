@@ -50,6 +50,26 @@ on:
         description: '권장 실행 간격(분) 저장값 (빈칸 = 유지)'
         required: false
         default: ''
+      interval_seconds:
+        description: '실행 간격(초) 저장값 — 3=고속 버스트 · 300=5분 (빈칸 = 유지)'
+        required: false
+        default: ''
+      capital_krw:
+        description: '시작 자본금(원) — 기존 원장이면 차액만 반영 (빈칸 = 유지)'
+        required: false
+        default: ''
+      order_mode:
+        description: '1회 매수 방식 equal / amount / pct (빈칸 = 유지)'
+        required: false
+        default: ''
+      order_amount_krw:
+        description: '1회 매수 금액(원) — order_mode=amount (빈칸 = 유지)'
+        required: false
+        default: ''
+      order_pct:
+        description: '1회 매수 비중(%) — order_mode=pct (빈칸 = 유지)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -85,6 +105,11 @@ jobs:
           IN_PICK: ${{ github.event.inputs.candidate_count }}
           IN_TARGET: ${{ github.event.inputs.target_runs }}
           IN_INTV_MIN: ${{ github.event.inputs.interval_minutes }}
+          IN_INTV_SEC: ${{ github.event.inputs.interval_seconds }}
+          IN_CAPITAL: ${{ github.event.inputs.capital_krw }}
+          IN_ORDER_MODE: ${{ github.event.inputs.order_mode }}
+          IN_ORDER_AMT: ${{ github.event.inputs.order_amount_krw }}
+          IN_ORDER_PCT: ${{ github.event.inputs.order_pct }}
         run: |
           set -euo pipefail
           ARGS=(--runs "${IN_RUNS:-1}")
@@ -96,6 +121,11 @@ jobs:
           [ -n "${IN_PICK:-}" ] && ARGS+=(--candidate-count "${IN_PICK}")
           [ -n "${IN_TARGET:-}" ] && ARGS+=(--target-runs "${IN_TARGET}")
           [ -n "${IN_INTV_MIN:-}" ] && ARGS+=(--interval-minutes "${IN_INTV_MIN}")
+          [ -n "${IN_INTV_SEC:-}" ] && ARGS+=(--interval-seconds "${IN_INTV_SEC}")
+          [ -n "${IN_CAPITAL:-}" ] && ARGS+=(--capital-krw "${IN_CAPITAL}")
+          [ -n "${IN_ORDER_MODE:-}" ] && ARGS+=(--order-mode "${IN_ORDER_MODE}")
+          [ -n "${IN_ORDER_AMT:-}" ] && ARGS+=(--order-amount-krw "${IN_ORDER_AMT}")
+          [ -n "${IN_ORDER_PCT:-}" ] && ARGS+=(--order-pct "${IN_ORDER_PCT}")
           echo "▶ python3 engine/radar_runner.py ${ARGS[*]:-} --source actions"
           python3 engine/radar_runner.py "${ARGS[@]}" --source actions --data-dir "$GITHUB_WORKSPACE/data"
 
