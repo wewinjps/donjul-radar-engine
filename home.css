@@ -277,6 +277,16 @@ table.tbl tr:last-child td { border-bottom: 0; }
 .srv-k em { display: block; font-style: normal; font-size: 11px; color: var(--tx3); }
 .srv-k b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .srv-note { margin-top: 8px; font-size: 11.5px; color: var(--tx3); }
+/* 서버 원장 vs 이 기기 화면 비교 + 원클릭 불러오기(백업 후) */
+.srv-compare { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.cmp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 12.5px; }
+.cmp-row .cmp-k { font-size: 11px; color: var(--tx3); min-width: 86px; }
+.cmp-row b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.cmp-row small { color: var(--tx3); font-size: 11.5px; }
+.cmp-msg { font-size: 12px; color: var(--tx2); line-height: 1.7; }
+.cmp-msg.ok { color: var(--ok); }
+.srv-compare.diff .cmp-msg { color: var(--amber2); }
+.cmp-msg .btn { margin: 2px 4px 0 0; }
 
 /* ── 푸터 ── */
 .foot { border-top: 1px solid var(--line); padding-top: 12px; font-size: 11.5px; color: var(--tx3); line-height: 1.7; }

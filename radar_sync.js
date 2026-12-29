@@ -8,7 +8,7 @@
        ① reset_at 이 더 최신인 쪽이 이긴다 (초기화 전파 / 타 기기 초기화 수신)
        ② reset_at 이 같거나 없으면 updated_at 이 더 최신인 쪽
        ③ 그것도 같으면 total_runs 가 큰 쪽 · 완전히 같으면 none
-   · PUT 커밋 메시지: 'chore: sync radar ledger [skip ci]' — Actions 30분 크론 중복 트리거 방지(0원 절약)
+   · PUT 커밋 메시지: 'chore: sync radar ledger [skip ci]' — Actions 15분 크론 중복 트리거 방지(0원 절약)
    · 409 SHA 충돌 → 자동 재조회 1회 후 재시도 · 401/403 → 한글 권한 안내
    · 자동 푸시: 자본금 반영·초기화·설정 저장 등은 즉시, 연속 가동 중엔 최소 60초 간격 · 수동 버튼은 즉시
    · 토큰이 비어 있으면 아무 요청도 하지 않고 읽기 전용 모드(같은 기기 storage 실시간 동기화 + JSON 백업/복원)로만 동작

@@ -29,7 +29,7 @@
    - **🔄 앱 ↔ 홈피 동일 연동 (2026-12-28 #74828)**: 홈피(`donjul-radar-engine/`)와 앱(`donjul-scanner/`)은 같은 origin 이라 **공통 localStorage 키**(`donjul_radar_ledger_v2` · `donjul_radar_settings_v2` · `donjul_radar_runtime_v1`)를 공유하고, 양쪽 모두 `storage` 이벤트 · `focus` · `visibilitychange` 에서 즉시 다시 렌더합니다(새로고침 불필요). 자동 실행은 `runtime.owner_id` 로 탭 1개만 돌리고(중복 실행 0), `reset_at` 이 서버 원장 `updated_at` 보다 최신이면 옛 서버 원장이 초기화 상태를 덮어쓰지 못합니다.
    - **☁️ 폰 ↔ PC 선택형 양방향 동기화 (`radar_sync.js` · 0원)**: Fine-grained Personal Access Token(Only select repositories → `wewinjps/donjul-radar-engine` · Repository → Contents: Read and write 만 · Actions/Secrets/Admin No access)을 **이 기기 브라우저 `localStorage['donjul_radar_sync_token']` 에만** 붙여넣기(비밀번호형 · `[토큰 삭제]` 가능) → GitHub contents API `GET/PUT data/ledger.json` 로 양방향 sync. PUT 커밋 `chore: sync radar ledger [skip ci]` · **reset_at 최신이 이김** → updated_at → total_runs · 409 SHA 충돌 1회 자동 재조회 · 401/403 한글 안내 · 자동 푸시 최소 60초 · 토큰 미설정 시 읽기 전용+JSON 백업/복원. 토큰은 코드·로그·메타·백업에 포함 0건.
    - **`시장 범위`** 전체(한국+미국) / 🇰🇷 한국장 / 🇺🇸 미국장 · **`전략 모드`** `⚡ 단타 수급 우선`(기본) / `균형` + **전략 프리셋** `⚡ 단타 설정 (+2.5% / -2% / 추적 1.5%)` · `균형 (+5% / -5% / 추적 3%)` · **`상단 목표 %` · `하단 기준 %` · `추적 정리 %` · `후보 수`**
-   - **동적 수급 표시**: 원형 레이더 아래 `📊 스캔 120종목 (고정 100 + 동적 수급 KR 10 · US 10) · 준실시간(30분 Actions 기준)` 배지 + 오늘 편입된 종목명 칩 + 후보 카드 `🔥 수급TOP` 배지 + 거래량 배수 · `무료 공개 시세 기반 준실시간(Actions 30분 / PC 브라우저 1분~5분 캐시) · 초단위 실체결은 PC 전용 KIS OpenAPI 필요` 정직 표기.
+   - **동적 수급 표시**: 원형 레이더 아래 `📊 스캔 120종목 (고정 100 + 동적 수급 KR 10 · US 10) · 준실시간(15분 Actions 기준)` 배지 + 오늘 편입된 종목명 칩 + 후보 카드 `🔥 수급TOP` 배지 + 거래량 배수 · `무료 공개 시세 기반 준실시간(Actions 15분 오프셋 / PC 브라우저 1분~5분 캐시) · 초단위 실체결은 PC 전용 KIS OpenAPI 필요` 정직 표기.
 3. 켜 두면 지정 간격마다 **자동으로 7역할 스캔 → 가상 진입 → 가상 정리** 가 돌고,
    **`🔁 5회 연속 진행 중: 3 / 5회 · 다음까지 3초`** 처럼 모드가 구분된 진행 바 · **카운트다운** · **최근 하트비트 시각** 이 표시됩니다.
 4. **`💡 화면 꺼짐 방지: ON`** 토글을 켜면 `navigator.wakeLock` 으로 PC 화면이 잠들지 않습니다(지원 브라우저: 크롬/엣지).
@@ -37,9 +37,11 @@
    - 저장 위치: 브라우저 `localStorage` (`donjul_radar_ledger_v2` · `donjul_radar_settings_v2` · `donjul_pc_radar_auto_v1`)
    - 보조: **`⬇ JSON 백업` / `⬆ JSON 복원` / `⬇ 거래 CSV`** 버튼, **`🗑 원장 초기화`** 는 2중 확인 + 자동 JSON 백업 후에만 실행
 
-### (B) ⚙️ GitHub Actions 독립 서버 엔진 — **자동 (30분마다 · 0원)**
-- `.github/workflows/radar-24h.yml` 이 **30분마다** `engine/radar_runner.py` 를 실행해
+### (B) ⚙️ GitHub Actions 독립 서버 엔진 — **자동 (15분 오프셋 · 0원)**
+- `.github/workflows/radar-24h.yml` 이 **15분 오프셋(`7,22,37,52 * * * *` → 매시 :07·:22·:37·:52)** 마다 `engine/radar_runner.py` 를 실행해
   `data/ledger.json` 에 **누적 append** 하고 저장소에 자동 커밋합니다.
+  - 정각(`:00`)·30분(`:30`)은 GitHub Actions 부하 피크라 지연·누락이 잦았음(2026-12-29 실측 133분·2시간 공백) → 피크를 피하는 오프셋으로 변경.
+  - 공개(public) 저장소라 GitHub Actions 표준 러너는 **무료(분 한도 없음)** · Pages 빌드 시간당 4회(소프트 상한 10회 이하) · 커밋 1회 증가분 실측 평균 약 4 KB(ledger 약 1.3 KB + snapshot 약 2.5 KB, 팩 델타 기준) → 96회/일 · 2,880회/월 · 35,040회/년 ≈ **연 150~200 MB** (GitHub 권장 1 GB 이하).
 - `data/ledger.json` 의 `settings.target_runs > 0` 이고 `total_runs >= target_runs` 이면 **자동 휴면**(실행 안 함).
 - 수동 실행(Actions → Run workflow): `runs`(1~20회 연속) · `interval_s` · `market` · `upper_pct` · `lower_pct` · `trail_pct` · `candidate_count` · `target_runs` · `interval_minutes` 입력 가능.
 - **스캔 풀 = 코어 100종목(KR 50 + US 50) + 매 회차 동적 수급 TOP(최대 KR 10 + US 10) = 최대 120종목** + 지수 4개 (공개 시세 · API 키 0원)
@@ -82,6 +84,7 @@
 | 💾 백업 | `⬇ JSON 백업` 버튼 / `data/backups/` | 복원(`⬆ JSON 복원`) · CSV 내보내기 |
 
 > 처음 홈피를 열면 로컬 원장이 비어 있을 때 **독립 서버 원장을 그대로 이어받아** 시작합니다.
+> 이 기기(localStorage)에 이미 다른 원장이 있으면 서버 원장으로 덮어쓰지 않습니다 — 홈피 맨 아래 **「🛰️ 독립 서버 엔진 원장」** 카드의 비교줄(`🛰️ 서버 원장 N회 · X만원` vs `📱 이 기기 화면 M회 · Y만원`)에서 차이를 확인하고 **`⬇ 서버 원장 불러오기 (이 기기 원장 백업 후)`** 버튼을 누르면 이 기기 원장을 JSON 백업으로 내려받은 뒤 서버 원장으로 맞춥니다(서버 원장은 변경되지 않음).
 
 ---
 
@@ -99,13 +102,13 @@
 
 ```
 donjul-radar-engine/
-├─ .github/workflows/radar-24h.yml   ⚙️ 30분 자동 + 수동 실행(workflow_dispatch)
+├─ .github/workflows/radar-24h.yml   ⚙️ 15분 오프셋 자동 + 수동 실행(workflow_dispatch)
 ├─ engine/radar_runner.py            🐍 독립 엔진(표준 라이브러리 · Yahoo 공개 시세)
 ├─ radar_core.js                     🧠 브라우저·앱 공용 JS 엔진(같은 공식)
 ├─ index.html · home.css · home.js   🖥️ PC 와이드 24시간 관제 홈피
 ├─ run_local_24h.py · start_24h.bat  💻 PC 로컬 24시간 원클릭 실행
 ├─ data/ledger.json                  🗂️ 서버 원장 (누적 · Actions 커밋)
-├─ data/market_snapshot.json         📊 최신 시세 스냅샷 (30분마다 갱신)
+├─ data/market_snapshot.json         📊 최신 시세 스냅샷 (15분 오프셋마다 갱신)
 ├─ data/backups/                     💾 초기화 전 자동 백업
 └─ README.md
 ```
@@ -137,7 +140,7 @@ donjul-radar-engine/
 - **QuotaExceededError 방어**: `localStorage.setItem` 실패 시 `trades 300→150→80→30` · `equity_curve 500→250→120→60` · `run_log 100→40→20→10` 로 자동 축소 재시도 — **통계·포지션·설정은 절대 보존**
 - **저장 용량 게이지**(홈피): `용량 안전: XX.X KB / 5,000 KB (X.X%) · 자동 압축 ON · 365일/525,600회 무제한 · 429 백오프 ON` (70% 이상이면 경고 배지)
 - **외부 시세 429 차단 원천 방어**: 시세 캐시 TTL **장중 60초+ / 장외·주말 10분+**(백오프 중엔 외부 호출 생략) · **HTTP 429/연속 오류 시 지수 백오프 60s → 120s → 300s → 900s** 후 직전 스냅샷(정직하게 `SNAPSHOT` 표기)으로 자동 루프 지속 — 에러로 멈추지 않음
-- **GitHub 원장 비대화 방지**: `data/ledger.json` 도 **≤ 300 KB 상한 유지**(compact JSON · 동일 롤업 규칙) · Actions 는 1,440커밋/월이어도 public repo 무료(분 제한 없음) · 저장소는 수~수십 MB 수준 유지(필요 시 `git gc` / shallow clone 안내)
+- **GitHub 원장 비대화 방지**: `data/ledger.json` 도 **≤ 300 KB 상한 유지**(compact JSON · 동일 롤업 규칙) · Actions 는 2,880커밋/월(15분 오프셋 · 96회/일)이어도 public repo 무료(분 제한 없음) · 저장소 누적 증가 실측 평균 약 4 KB/회 → 연 150~200 MB 수준(GitHub 권장 1 GB 이하 · 필요 시 `git gc` / shallow clone 안내)
 - **단일 시스템 완전 격리**: `donjul-radar-engine` + `donjul-scanner` 레이더 모듈만 사용. `donjul-api` · `Aiven` · `Render` · `nighthawk-command` 호출 0회 · 수정 0회 · localStorage 키는 `donjul_radar_*` 5종뿐(타 앱 키 공유 0건)
 
 ---
@@ -145,7 +148,7 @@ donjul-radar-engine/
 ## 6. 보안 · 한계 (정직 표기)
 
 - 🔒 공개 저장소에 **비밀번호 · 토큰 · API 키 평문 0건** (로그인·결제·계좌 정보 없음, API 키 자체를 쓰지 않음)
-- 🧾 GitHub Actions `schedule` 은 GitHub 부하에 따라 **실제 실행이 몇 분~십수 분 늦어질 수 있음** (30분 cron 이라고 정확히 30:00 에 도는 것은 아님)
+- 🧾 GitHub Actions `schedule` 은 GitHub 부하에 따라 **실제 실행이 몇 분~십수 분 늦어질 수 있고, 부하가 크면 일부 예약이 누락(병합)될 수 있음** — SLA 없음. 15분 오프셋(`:07·:22·:37·:52`)은 정각·30분 피크를 피하는 보완일 뿐 보장은 아님(2026-12-29 이전 30분 cron 실측: 예약 48회 중 21회만 생성 · 133분·2시간 공백 발생)
 - 📉 공개 시세는 **지연·장외·휴장일 값**일 수 있고, 한국/미국 장 시간 외에는 마지막 종가 기준으로 판정합니다
 - 🎮 **모의투자 전용** — 실제 수익·실거래와 무관하며, 점검용(투자 권유 아님)입니다
 - 🖥️ PC 브라우저 자동 순환은 **그 탭이 열려 있는 동안** 돌고, 탭을 닫으면 멈춥니다(다시 열면 이어서 복구). 브라우저 자체의 절전 정책은 Windows 전원 설정에서도 "고성능/절전 안 함"을 함께 권장합니다.

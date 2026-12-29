@@ -3,7 +3,7 @@
    engine/radar_runner.py 와 같은 공식·같은 규칙의 JS 판.
    · 실돈 0원 · 계좌 연동 0건 · 출금 권한 0건 · 투자권유 문구 0건(빨강/파랑/회색 + 수치만)
    · 원장(ledger)은 실행할 때마다 덮어쓰지 않고 누적 append/갱신 (리셋 금지)
-   · 공개 시세 스냅샷(data/market_snapshot.json, GitHub Actions 가 30분마다 갱신)을 받아 스캔
+   · 공개 시세 스냅샷(data/market_snapshot.json, GitHub Actions 가 15분 오프셋 :07·:22·:37·:52 마다 갱신)을 받아 스캔
    · window.DJR_CORE 로 노출
 */
 (function (global) {

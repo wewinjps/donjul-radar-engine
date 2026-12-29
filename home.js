@@ -3,7 +3,7 @@
    · PC 탭 전용 자동 순환: 가동 횟수(0=무한) · 간격(분) 이 localStorage 에 즉시 영구 저장
    · 새로고침·PC 재부팅 후에도 auto_running · 누적 횟수 · 포지션 · 자산곡선 · 체결 로그 그대로 복구
    · 화면 꺼짐/절전 방지 토글(navigator.wakeLock) · JSON 백업/복원 · CSV 내보내기 · 초기화 2중 확인
-   · GitHub Actions 독립 서버 엔진(30분 자동)의 data/ledger.json 도 함께 표시(이중 구조)
+   · GitHub Actions 독립 서버 엔진(15분 오프셋 :07·:22·:37·:52 자동)의 data/ledger.json 도 함께 표시(이중 구조)
    · 실돈 0원 · 계좌 연동 0건 · 출금 권한 0건 · 기존 앱·서버 영향 0%
 */
 (function () {
@@ -629,13 +629,13 @@
     var total = (snap.quotes && snap.quotes.length) || fr.scanCount || 0;
     if (badge) {
       if (!ds) {
-        badge.innerHTML = total ? ('📊 <b>스캔 ' + total + '종목</b> · 준실시간(30분 Actions 기준)') : '📊 스캔 종목 불러오는 중…';
+        badge.innerHTML = total ? ('📊 <b>스캔 ' + total + '종목</b> · 준실시간(15분 Actions 기준)') : '📊 스캔 종목 불러오는 중…';
       } else {
         var ss = ds.sources_status || {};
         var stK = ss.kr || 'fallback', stU = ss.us || 'fallback';
         var fb = (stK !== 'ok' || stU !== 'ok') ? (' · ⚠ 폴백 KR ' + esc(stK) + ' / US ' + esc(stU) + ' (실패 시장 동적 슬롯 건너뜀 · 코어 100 정상)') : '';
         badge.innerHTML = '📊 <b>스캔 ' + total + '종목</b> (고정 ' + esc(ds.base_count || 100) + ' + 동적 수급 KR ' + esc(ds.dynamic_kr || 0) + ' · US ' + esc(ds.dynamic_us || 0) + ')' +
-          ' · <b>준실시간(30분 Actions 기준)</b>' + fb;
+          ' · <b>준실시간(15분 Actions 기준)</b>' + fb;
       }
     }
     if (chips) {
@@ -883,6 +883,7 @@
     if ($('bSess')) { $('bSess').textContent = ses.label; $('bSess').className = 'badge' + (ses.open ? ' live' : ''); }
   }
   function renderServer() {
+    renderServerCompare();
     var box = $('srvBody'); if (!box) return;
     var srv = S.serverLedger;
     if (!srv) {
@@ -898,8 +899,51 @@
       '<div class="srv-k"><em>누적 수익률</em><b class="' + signCls(pf.netPnlPct) + '">' + pct(pf.netPnlPct, 2) + '</b></div>' +
       '<div class="srv-k"><em>보유 · 청산</em><b>' + (pf.positionsCount || 0) + ' / ' + (srv.trades ? srv.trades.length : 0) + '</b></div>' +
       '</div>' +
-      '<div class="srv-note">서버 원장은 GitHub Actions 독립 엔진이 30분마다 자동으로 쌓습니다(간격 ' + esc((srv.settings || {}).interval_minutes || 30) + '분 · 목표 ' + ((srv.settings || {}).target_runs || 0) + '회 · ' + esc((srv.settings || {}).market_scope || 'ALL') + '). ' +
-      '이 PC 원장(위 대시보드)과 별개로 누적되며, 서로 영향을 주지 않습니다.</div>';
+      '<div class="srv-note">서버 원장은 GitHub Actions 독립 엔진이 15분 오프셋(:07·:22·:37·:52)마다 자동으로 쌓습니다(원장 설정 간격 ' + esc((srv.settings || {}).interval_minutes || 30) + '분 · 목표 ' + ((srv.settings || {}).target_runs || 0) + '회 · ' + esc((srv.settings || {}).market_scope || 'ALL') + '). ' +
+      '이 기기 원장(위 대시보드)과 별개로 누적되며, 서로 영향을 주지 않습니다.</div>';
+  }
+
+  /* ── 서버 원장 vs 이 기기 화면 비교 + 원클릭 서버 원장 불러오기(백업 후) ── */
+  function renderServerCompare() {
+    var box = $('srvCompare'); if (!box) return;
+    var srv = S.serverLedger, loc = S.ledger;
+    if (!srv || !loc) { box.innerHTML = ''; box.className = 'srv-compare'; return; }
+    var srvRuns = Number(srv.total_runs) || 0, locRuns = Number(loc.total_runs) || 0;
+    var srvCap = Math.round(Number(srv.capital_krw) || 0), locCap = Math.round(Number(loc.capital_krw) || 0);
+    var spf = srv.portfolio || {}, lpf = loc.portfolio || {};
+    var diff = (srvRuns !== locRuns) || (srvCap !== locCap);
+    box.className = 'srv-compare ' + (diff ? 'diff' : 'same');
+    box.innerHTML =
+      '<div class="cmp-row"><span class="cmp-k">🛰️ 서버 원장</span><b>' + srvRuns + '회 · ' + capKo(srvCap) + '</b>' +
+        '<small>' + won(spf.equityKrw) + ' · ' + pct(spf.netPnlPct, 2) + ' · ' + mmddhhmm(srv.last_run_at || srv.updated_at) + '</small></div>' +
+      '<div class="cmp-row"><span class="cmp-k">📱 이 기기 화면</span><b>' + locRuns + '회 · ' + capKo(locCap) + '</b>' +
+        '<small>' + won(lpf.equityKrw) + ' · ' + pct(lpf.netPnlPct, 2) + ' · ' + mmddhhmm(loc.last_run_at || loc.updated_at) + '</small></div>' +
+      (diff
+        ? '<div class="cmp-msg">⚠️ <b>서버 원장과 이 기기 화면이 다릅니다</b> — 이 기기 원장은 이 브라우저(localStorage)에만 저장된 별도 원장입니다. ' +
+          '<button type="button" class="btn gold sm" id="btnAdoptServer">⬇ 서버 원장 불러오기 (이 기기 원장 백업 후)</button> — 누르면 이 기기 원장을 <b>JSON 백업으로 먼저 내려받은 뒤</b> 서버 원장으로 맞춥니다(서버 원장은 변경되지 않음).</div>'
+        : '<div class="cmp-msg ok">✅ 서버 원장과 이 기기 화면이 같습니다 (' + locRuns + '회 · ' + capKo(locCap) + ')</div>');
+    if ($('btnAdoptServer')) $('btnAdoptServer').addEventListener('click', adoptServerLedgerNow);
+  }
+  function adoptServerLedgerNow() {
+    var srv = S.serverLedger;
+    if (!srv || !srv.schema) { toast('서버 원장을 아직 불러오지 못했습니다 — [🔄 서버 원장 새로고침] 후 다시 눌러 주세요'); return; }
+    var loc = S.ledger || {};
+    var msg = '⚠️ 이 기기의 로컬 원장(' + (Number(loc.total_runs) || 0) + '회 · ' + capKo(Math.round(Number(loc.capital_krw) || 0)) + ')을 ' +
+      '서버 원장(' + (Number(srv.total_runs) || 0) + '회 · ' + capKo(Math.round(Number(srv.capital_krw) || 0)) + ')으로 불러올까요?\n\n' +
+      '· 이 기기의 포지션·체결·자산곡선·설정이 서버 원장 내용으로 교체됩니다.\n' +
+      '· 교체 전 이 기기의 현재 원장은 JSON 백업으로 자동 내려받습니다.\n' +
+      '· GitHub 의 서버 원장(data/ledger.json)은 변경되지 않습니다.';
+    if (!window.confirm(msg)) return;
+    backupJson();
+    C.fetchServerLedger().then(function (fresh) {
+      if (!fresh || !fresh.schema) throw new Error('서버 원장 형식이 아닙니다');
+      S.serverLedger = fresh;
+      applyRemoteLedger(fresh);
+      renderServer();
+      toast('⬇ 서버 원장(' + (Number(fresh.total_runs) || 0) + '회 · ' + capKo(Math.round(Number(fresh.capital_krw) || 0)) + ')을 이 기기 화면으로 불러왔습니다 — 직전 이 기기 원장은 JSON 백업으로 내려받음', 4200);
+    }).catch(function (e) {
+      toast('서버 원장 불러오기 실패: ' + ((e && e.message) || e) + ' — [🔄 서버 원장 새로고침] 후 다시 시도해 주세요', 3600);
+    });
   }
 
   function renderCapGauge() {
@@ -919,7 +963,7 @@
   function renderAll() {
     renderKpis(); renderRadar(); renderChart(); renderPositions(); renderTrades();
     renderCandidates(); renderRunLog(); renderProgress(); renderControlState(); renderHeader();
-    renderPresets(); renderCapNote(); renderCapGauge();
+    renderPresets(); renderCapNote(); renderCapGauge(); renderServerCompare();
   }
 
   /* ── Wake Lock (화면 꺼짐/절전 방지) ───────────────────────────────── */
