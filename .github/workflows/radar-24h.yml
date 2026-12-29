@@ -3,7 +3,7 @@ name: 🛰️ Donjul Radar 24h Standalone Engine
 # ═══════════════════════════════════════════════════════════════════════════
 # 🛰️ 돈줄스캐너 — 독립 24시간 모의투자 레이더 엔진 (GitHub Actions · 0원)
 #   · 기존 donjul-api · Render · Aiven · nighthawk-command 와 완전 분리 (호출 0회)
-#   · 30분마다 자동 실행 → data/ledger.json 에 누적 저장(append) → 저장소에 자동 커밋
+#   · 15분 오프셋(:07·:22·:37·:52)마다 자동 실행 → data/ledger.json 에 누적 저장(append) → 저장소에 자동 커밋
 #   · data/ledger.json 의 target_runs > 0 이고 total_runs >= target_runs 면 자동 휴면
 #   · 수동 실행(workflow_dispatch): runs(1~20회 연속) · 시장 · 상단/하단/추적/후보수 지정
 #   · 실돈 0원 · 계좌 연동 0건 · 출금 권한 0건 · API 키 0건(공개 시세만 사용)
@@ -11,7 +11,7 @@ name: 🛰️ Donjul Radar 24h Standalone Engine
 
 on:
   schedule:
-    - cron: '*/30 * * * *'      # 30분마다 24시간 독립 자동 가동 (GitHub Actions 무료)
+    - cron: '7,22,37,52 * * * *'      # 15분 오프셋(:07·:22·:37·:52) 24시간 독립 자동 가동 — 정각/30분 피크 회피 (public repo 무료)
   workflow_dispatch:
     inputs:
       runs:
